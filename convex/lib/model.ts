@@ -1,0 +1,166 @@
+import { ConvexError } from "convex/values";
+import type { Doc, Id } from "../_generated/dataModel";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { fits, isDate, overlaps, workingIntervals, type Interval } from "./schedule";
+
+export function fail(message: string): never {
+  throw new ConvexError(message);
+}
+
+export async function must<T>(value: Promise<T | null>, message: string): Promise<T> {
+  return (await value) ?? fail(message);
+}
+
+export const fullName = (p: { lastName: string; firstName: string; middleName?: string }) =>
+  [p.lastName, p.firstName, p.middleName].filter(Boolean).join(" ");
+
+/** «Нурланова А. С.» */
+export const shortName = (p: { lastName: string; firstName: string; middleName?: string }) =>
+  [p.lastName, ...[p.firstName, p.middleName].filter(Boolean).map((s) => s![0] + ".")].join(" ");
+
+/** Приводим к виду 7XXXXXXXXXX, чтобы «8 700…» и «+7 700…» совпадали. */
+export function phoneDigits(phone?: string) {
+  const d = (phone ?? "").replace(/\D/g, "");
+  if (d.length === 11 && d[0] === "8") return "7" + d.slice(1);
+  if (d.length === 10) return "7" + d;
+  return d;
+}
+
+type PersonInput = {
+  lastName: string;
+  firstName: string;
+  middleName?: string;
+  phone?: string;
+  birthDate?: string;
+  iin?: string;
+  email?: string;
+};
+
+const clean = (s?: string) => s?.trim() || undefined;
+
+export function cleanPerson<T extends PersonInput>(p: T): T {
+  const out = {
+    ...p,
+    lastName: p.lastName.trim(),
+    firstName: p.firstName.trim(),
+    middleName: clean(p.middleName),
+    phone: clean(p.phone),
+    birthDate: clean(p.birthDate),
+    iin: clean(p.iin),
+    email: clean(p.email),
+  };
+  if (!out.lastName) fail("Укажите фамилию");
+  if (!out.firstName) fail("Укажите имя");
+  if (out.iin && !/^\d{12}$/.test(out.iin)) fail("ИИН должен состоять из 12 цифр");
+  if (out.phone && phoneDigits(out.phone).length !== 11) fail("Проверьте номер телефона");
+  if (out.birthDate && !isDate(out.birthDate)) fail("Проверьте дату рождения");
+  return out;
+}
+
+export function checkMoney(amount: number, { zero = false } = {}) {
+  if (!Number.isInteger(amount) || amount < 0 || (!zero && amount === 0))
+    fail("Сумма должна быть целым положительным числом");
+}
+
+export function checkSlot(slot: Interval) {
+  const ok = Number.isInteger(slot.start) && Number.isInteger(slot.end);
+  if (!ok || slot.start < 0 || slot.end > 1440 || slot.end <= slot.start)
+    fail("Проверьте время и продолжительность");
+}
+
+export function loadExceptions(ctx: QueryCtx, doctorId: Id<"doctors">) {
+  return ctx.db
+    .query("doctorExceptions")
+    .withIndex("by_doctor", (q) => q.eq("doctorId", doctorId))
+    .collect();
+}
+
+export const slotOf = (a: { start: number; duration: number }): Interval => ({
+  start: a.start,
+  end: a.start + a.duration,
+});
+
+/** Проверка доступности. Мутации Convex сериализуемы, поэтому гонок с сайтом не будет. */
+export async function assertAvailable(
+  ctx: QueryCtx,
+  doctor: Doc<"doctors">,
+  date: string,
+  slot: Interval,
+  ignore?: Id<"appointments">,
+) {
+  if (!isDate(date)) fail("Проверьте дату записи");
+  checkSlot(slot);
+  const work = workingIntervals(doctor.week, await loadExceptions(ctx, doctor._id), date);
+  if (!fits(work, slot)) fail("Это время вне рабочего графика врача");
+  const day = await ctx.db
+    .query("appointments")
+    .withIndex("by_doctor", (q) => q.eq("doctorId", doctor._id).eq("date", date))
+    .collect();
+  if (day.some((a) => a._id !== ignore && !a.cancelledAt && overlaps(slotOf(a), slot)))
+    fail("Это время уже занято другой записью");
+}
+
+export async function appointmentMoney(ctx: QueryCtx, a: Doc<"appointments">) {
+  const [payments, refunds] = await Promise.all([
+    ctx.db
+      .query("payments")
+      .withIndex("by_appointment", (q) => q.eq("appointmentId", a._id))
+      .collect(),
+    ctx.db
+      .query("refunds")
+      .withIndex("by_appointment", (q) => q.eq("appointmentId", a._id))
+      .collect(),
+  ]);
+  const paid = sum(payments) - sum(refunds);
+  return { payments, refunds, paid, left: Math.max(0, a.price - paid) };
+}
+
+export const sum = (rows: { amount: number }[]) => rows.reduce((s, r) => s + r.amount, 0);
+
+export function groupSum<K extends string>(rows: { amount: number }[], key: (r: any) => K) {
+  const m = new Map<K, number>();
+  for (const r of rows) m.set(key(r), (m.get(key(r)) ?? 0) + r.amount);
+  return m;
+}
+
+/** Пересчёт показателей пациента из первичных данных после любого изменения. */
+export async function recomputePatient(ctx: MutationCtx, patientId: Id<"patients">) {
+  const [appts, payments, refunds] = await Promise.all([
+    ctx.db
+      .query("appointments")
+      .withIndex("by_patient", (q) => q.eq("patientId", patientId))
+      .collect(),
+    ctx.db
+      .query("payments")
+      .withIndex("by_patient", (q) => q.eq("patientId", patientId))
+      .collect(),
+    ctx.db
+      .query("refunds")
+      .withIndex("by_patient", (q) => q.eq("patientId", patientId))
+      .collect(),
+  ]);
+  const active = appts.filter((a) => !a.cancelledAt);
+  const visited = active.filter((a) => a.status === "visited");
+  const last = (rows: Doc<"appointments">[]) => rows.map((a) => a.date).sort().at(-1);
+  const paidBy = groupSum(payments, (p) => p.appointmentId);
+  const backBy = groupSum(refunds, (r) => r.appointmentId);
+  const rendered = visited.filter((a) => a.rendered);
+  await ctx.db.patch(patientId, {
+    stats: {
+      visits: visited.length,
+      lastVisit: last(visited),
+      lastNoShow: last(active.filter((a) => a.status === "noshow")),
+      rendered: rendered.reduce((s, a) => s + a.price, 0),
+      paid: sum(payments) - sum(refunds),
+      debt: rendered.reduce(
+        (s, a) => s + Math.max(0, a.price - (paidBy.get(a._id) ?? 0) + (backBy.get(a._id) ?? 0)),
+        0,
+      ),
+      doctorIds: [
+        ...new Set(active.filter((a) => a.status !== "noshow").map((a) => a.doctorId)),
+      ],
+    },
+  });
+}
+
+export const emptyStats = { visits: 0, rendered: 0, paid: 0, debt: 0, doctorIds: [] };

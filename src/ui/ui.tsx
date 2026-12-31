@@ -1,0 +1,403 @@
+import { Camera, X, type LucideIcon } from "lucide-react";
+import type { ButtonHTMLAttributes, ComponentProps, ReactNode } from "react";
+import { twMerge } from "tailwind-merge";
+import { num } from "../lib/format";
+
+/** Склеивает классы; при конфликте побеждает последний. */
+export const cx = (...c: (string | false | null | undefined)[]) => twMerge(c);
+
+const VARIANT = {
+  pri: "bg-navy text-white hover:bg-navy-h",
+  sec: "bg-sec text-white hover:bg-sec-h",
+  soft: "bg-soft text-navy hover:bg-navy-t",
+  white: "bg-white text-navy hover:bg-navy-t",
+  danger: "bg-red-t text-red-h hover:bg-[#fbdcdc]",
+  ghost: "text-navy hover:bg-navy-t",
+};
+type BtnProps = ButtonHTMLAttributes<HTMLButtonElement> & {
+  variant?: keyof typeof VARIANT;
+  sm?: boolean;
+  icon?: LucideIcon;
+};
+export function Btn({ variant = "pri", sm, icon: Icon, className, children, ...p }: BtnProps) {
+  return (
+    <button
+      type="button"
+      data-next={variant === "pri" || undefined}
+      {...p}
+      className={cx(
+        "inline-flex flex-none items-center justify-center gap-2 rounded-full font-medium whitespace-nowrap transition active:scale-[.97]",
+        "disabled:bg-grey disabled:text-mut disabled:active:scale-100",
+        sm ? "h-9 px-4 text-[13px]" : "h-[42px] px-5",
+        VARIANT[variant],
+        className,
+      )}
+    >
+      {Icon && <Icon className="size-[17px]" />}
+      {children}
+    </button>
+  );
+}
+
+/**
+ * Ряд кнопок действия. Синяя кнопка (подтвердить, следующий шаг) всегда встаёт справа,
+ * остальные (отмена, назад) — слева. В разметке отмена идёт первой.
+ */
+export const Actions = ({ className, children }: { className?: string; children: ReactNode }) => (
+  <div className={cx("flex flex-wrap items-center gap-2 [&>[data-next]]:ml-auto", className)}>{children}</div>
+);
+
+export function IconBtn({
+  icon: Icon,
+  label,
+  className,
+  ...p
+}: { icon: LucideIcon; label: string } & ButtonHTMLAttributes<HTMLButtonElement>) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      {...p}
+      className={cx(
+        "grid size-10 flex-none place-items-center rounded-full transition hover:bg-navy-t disabled:text-mut-2",
+        className ?? "bg-white",
+      )}
+    >
+      <Icon className="size-[18px]" />
+    </button>
+  );
+}
+
+export function Field({
+  label,
+  hint,
+  children,
+  className,
+}: {
+  label: string;
+  hint?: ReactNode;
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <label className={cx("grid min-w-0 content-start gap-1.5", className)}>
+      <span className="text-[13px] text-tx2">{label}</span>
+      {children}
+      {hint && <small className="text-[12.5px] text-mut">{hint}</small>}
+    </label>
+  );
+}
+
+export const INPUT =
+  "w-full min-w-0 rounded-fld bg-soft px-4 shadow-[inset_0_0_0_1px_transparent] transition placeholder:text-mut hover:shadow-[inset_0_0_0_1px_var(--color-line-2)] focus:bg-white focus:shadow-[inset_0_0_0_1.5px_var(--color-navy)] focus-visible:outline-none disabled:bg-grey disabled:text-mut";
+
+export const Input = ({ className, ...p }: ComponentProps<"input">) => (
+  <input {...p} className={cx(INPUT, "h-[46px]", className)} />
+);
+export const Area = ({ className, ...p }: ComponentProps<"textarea">) => (
+  <textarea rows={3} {...p} className={cx(INPUT, "resize-y py-3", className)} />
+);
+
+/** Сумма в тенге: только цифры, с разделением разрядов. */
+export function MoneyInput({
+  value,
+  onChange,
+  ...p
+}: { value: number | null; onChange: (n: number | null) => void } & Omit<
+  ComponentProps<"input">,
+  "value" | "onChange"
+>) {
+  return (
+    <span className="relative block">
+      <Input
+        {...p}
+        inputMode="numeric"
+        className="num pr-9"
+        value={value === null ? "" : num(value)}
+        onChange={(e) => {
+          const d = e.target.value.replace(/\D/g, "").slice(0, 10);
+          onChange(d ? Number(d) : null);
+        }}
+      />
+      <span className="absolute top-1/2 right-4 -translate-y-1/2 text-mut">₸</span>
+    </span>
+  );
+}
+
+export function Toggle({
+  label,
+  hint,
+  checked,
+  onChange,
+  disabled,
+}: {
+  label: string;
+  hint?: string;
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <label className="flex items-center gap-4 rounded-fld bg-soft px-4 py-3">
+      <span className="min-w-0 flex-1">
+        {label}
+        {hint && <small className="block text-[12.5px] text-mut">{hint}</small>}
+      </span>
+      <input
+        type="checkbox"
+        role="switch"
+        checked={checked}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.checked)}
+        className="relative h-[26px] w-11 flex-none appearance-none rounded-full bg-navy-3 transition after:absolute after:top-[3px] after:left-[3px] after:size-5 after:rounded-full after:bg-white after:transition checked:bg-navy checked:after:translate-x-[18px] disabled:opacity-45"
+      />
+    </label>
+  );
+}
+
+/** Выбор одного из нескольких коротких вариантов. */
+export function Segmented<K extends string>({
+  options,
+  value,
+  onChange,
+  label,
+  disabled,
+}: {
+  options: Record<K, string>;
+  value: K;
+  onChange: (k: K) => void;
+  label: string;
+  disabled?: (k: K) => boolean;
+}) {
+  return (
+    <div role="group" aria-label={label} className="no-bar flex max-w-full gap-1 overflow-x-auto rounded-full bg-soft p-1">
+      {(Object.keys(options) as K[]).map((k) => (
+        <button
+          key={k}
+          type="button"
+          aria-pressed={k === value}
+          disabled={disabled?.(k)}
+          onClick={() => onChange(k)}
+          className={cx(
+            "h-9 flex-1 rounded-full px-3.5 text-[13px] whitespace-nowrap transition",
+            k === value ? "bg-sec text-white" : "text-tx2 enabled:hover:bg-navy-t disabled:text-mut-2",
+          )}
+        >
+          {options[k]}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function Tabs<K extends string>({
+  tabs,
+  value,
+  onChange,
+}: {
+  tabs: Record<K, { label: string; icon: LucideIcon }>;
+  value: K;
+  onChange: (k: K) => void;
+}) {
+  return (
+    <div role="tablist" className="no-bar flex max-w-full gap-0.5 self-start justify-self-start overflow-x-auto rounded-full bg-white p-1">
+      {(Object.keys(tabs) as K[]).map((k) => {
+        const { label, icon: Icon } = tabs[k];
+        return (
+          <button
+            key={k}
+            type="button"
+            role="tab"
+            aria-selected={k === value}
+            onClick={() => onChange(k)}
+            className={cx(
+              "inline-flex h-10 flex-none items-center gap-2 rounded-full px-4 transition",
+              k === value ? "bg-sec text-white" : "hover:bg-navy-t",
+            )}
+          >
+            <Icon className="size-[17px]" />
+            {label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+const TONE = {
+  plain: "bg-white text-tx2",
+  soft: "bg-soft text-tx2",
+  booked: "bg-navy-3 text-navy",
+  ok: "bg-navy-l text-navy",
+  info: "bg-navy-t text-navy-2",
+  bad: "bg-red-t text-red-h",
+};
+export const Tag = ({ tone = "plain", children }: { tone?: keyof typeof TONE; children: ReactNode }) => (
+  <span
+    className={cx(
+      "inline-flex min-h-6 items-center rounded-full px-3 py-0.5 text-xs font-medium whitespace-nowrap",
+      TONE[tone],
+    )}
+  >
+    {children}
+  </span>
+);
+
+export function VisitTag({ status, cancelled }: { status: "booked" | "visited" | "noshow"; cancelled?: boolean }) {
+  if (cancelled) return <Tag tone="bad">Отменена</Tag>;
+  if (status === "booked") return <Tag tone="booked">Записан</Tag>;
+  return status === "visited" ? <Tag tone="ok">Посетил</Tag> : <Tag tone="info">Не явился</Tag>;
+}
+
+export function Card({
+  title,
+  action,
+  children,
+  className,
+}: {
+  title?: string;
+  action?: ReactNode;
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <section className={cx("min-w-0 rounded-card bg-white p-5", className)}>
+      {title && (
+        <div className="mb-4 flex min-h-9 flex-wrap items-center gap-2">
+          <h2 className="mr-auto text-[17px]">{title}</h2>
+          {action}
+        </div>
+      )}
+      {children}
+    </section>
+  );
+}
+
+export function Avatar({
+  name,
+  src,
+  size = "size-10 text-[13px]",
+  onPick,
+}: {
+  name: string;
+  src?: string | null;
+  size?: string;
+  onPick?: (f: File) => void;
+}) {
+  const initials = name.split(" ").slice(0, 2).map((w) => w[0]).join("");
+  const face = src ? (
+    <img src={src} alt="" className="size-full rounded-full object-cover" />
+  ) : (
+    <span className="grid size-full place-items-center rounded-full bg-navy-t font-medium transition group-hover:bg-navy-l">{initials}</span>
+  );
+  if (!onPick)
+    return (
+      <span aria-hidden className={cx("block flex-none", size)}>
+        {face}
+      </span>
+    );
+  return (
+    <label
+      title="Загрузить фото"
+      className={cx("relative block flex-none cursor-pointer rounded-full focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-navy", size)}
+    >
+      {face}
+      <span className="absolute right-0 bottom-0 grid size-8 place-items-center rounded-full bg-navy text-white">
+        <Camera className="size-4" />
+      </span>
+      <input
+        type="file"
+        accept="image/*"
+        aria-label="Загрузить фото"
+        className="sr-only"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) onPick(f);
+          e.target.value = "";
+        }}
+      />
+    </label>
+  );
+}
+
+export const Empty = ({ title, text, children }: { title: string; text?: string; children?: ReactNode }) => (
+  <div className="grid justify-items-center gap-1 px-4 py-8 text-center">
+    <b className="text-base font-medium">{title}</b>
+    {text && <p className="max-w-sm text-mut">{text}</p>}
+    {children && <div className="mt-3">{children}</div>}
+  </div>
+);
+
+export const Loading = ({ rows = 5 }: { rows?: number }) => (
+  <div aria-label="Загрузка" role="status" className="grid gap-2">
+    {Array.from({ length: rows }, (_, i) => (
+      <div key={i} className="h-14 animate-pulse rounded-in bg-grey/70" />
+    ))}
+  </div>
+);
+
+/** Таблица в стиле кита: строки-капсулы. Первая ячейка должна содержать ссылку или кнопку. */
+export function Table({ head, children, min = 760 }: { head: (string | [string, "right"])[]; children: ReactNode; min?: number }) {
+  return (
+    <div className="-mx-2 overflow-x-auto px-2">
+      <table className="w-full border-separate border-spacing-y-2" style={{ minWidth: min }}>
+        <thead>
+          <tr>
+            {head.map((h) => {
+              const [text, right] = Array.isArray(h) ? h : [h];
+              return (
+                <th key={text} scope="col" className={cx("px-3.5 pb-0.5 text-[13px] font-normal whitespace-nowrap text-mut", right ? "text-right" : "text-left")}>
+                  {text}
+                </th>
+              );
+            })}
+          </tr>
+        </thead>
+        <tbody>{children}</tbody>
+      </table>
+    </div>
+  );
+}
+export const Row = ({ onClick, children }: { onClick?: () => void; children: ReactNode }) => (
+  <tr onClick={onClick} className={cx("group", onClick && "cursor-pointer")}>
+    {children}
+  </tr>
+);
+export const Cell = ({ right, className, children }: { right?: boolean; className?: string; children: ReactNode }) => (
+  <td
+    className={cx(
+      "bg-soft px-3.5 py-2.5 transition first:rounded-l-in last:rounded-r-in group-hover:bg-navy-t",
+      right && "num text-right whitespace-nowrap",
+      className,
+    )}
+  >
+    {children}
+  </td>
+);
+
+export const Info = ({ label, children }: { label: string; children: ReactNode }) => (
+  <div className="min-w-0">
+    <dt className="text-[13px] text-mut">{label}</dt>
+    <dd className="break-words">{children || "—"}</dd>
+  </div>
+);
+
+export const Kpi = ({ label, children, bad }: { label: string; children: ReactNode; bad?: boolean }) => (
+  <div className="rounded-card bg-white px-5 py-4">
+    <p className="text-[13px] text-mut">{label}</p>
+    <p className={cx("mt-1 text-[26px] leading-tight font-medium tracking-tight", bad && "text-red-h")}>{children}</p>
+  </div>
+);
+
+export const Note = ({ tone = "info", children }: { tone?: "info" | "bad"; children: ReactNode }) => (
+  <div className={cx("rounded-in px-4 py-3 text-[13.5px]", { info: "bg-navy-t", bad: "bg-red-t" }[tone])}>
+    {children}
+  </div>
+);
+
+export const ClearX = ({ onClick, label }: { onClick: () => void; label: string }) => (
+  <button type="button" aria-label={label} title={label} onClick={onClick} className="grid size-7 flex-none place-items-center rounded-full text-mut hover:bg-navy-t">
+    <X className="size-4" />
+  </button>
+);
