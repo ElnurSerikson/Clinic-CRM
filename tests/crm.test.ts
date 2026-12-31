@@ -11,6 +11,7 @@ import {
   type WorkDay,
 } from "../convex/lib/schedule";
 import schema from "../convex/schema";
+import { pageNumbers } from "../src/ui/list-tools";
 
 const modules = import.meta.glob(["../convex/**/*.ts", "../convex/_generated/*.js"]);
 const today = clinicNow(Date.now()).date;
@@ -222,6 +223,29 @@ describe("справочники", () => {
     for (const text of ["семенов", "Семёнов"])
       expect(await t.query(api.patients.search, { text })).toHaveLength(1);
   });
+  test("архив: ожидаемых пациентов не убирает, из поиска скрывает, новая запись возвращает", async () => {
+    const { id: free } = await t.mutation(api.patients.create, patient(5, { lastName: "Свободный" }));
+    const appointment = await t.mutation(api.appointments.create, booking());
+    const ids = [patientId, free!];
+    const r = await t.mutation(api.patients.setArchived, { ids, archived: true });
+    expect(r.done).toEqual([free]);
+    expect(r.waiting).toHaveLength(1);
+    const archived = async () => (await t.query(api.patients.list, { today })).filter((p) => p.archived).map((p) => p._id);
+    expect(await archived()).toEqual([free]);
+    expect(await t.query(api.patients.search, { text: "Свободный" })).toHaveLength(0);
+    // Повторная регистрация находит карточку и в архиве.
+    expect((await t.mutation(api.patients.create, patient(5))).matches.map((m) => m._id)).toEqual([free]);
+
+    await t.mutation(api.appointments.create, booking({ patientId: free!, start: 660 }));
+    expect(await archived()).toEqual([]);
+
+    await t.mutation(api.appointments.cancel, { id: appointment });
+    expect((await t.mutation(api.patients.setArchived, { ids: [patientId], archived: true })).done).toEqual([patientId]);
+    await t.mutation(api.appointments.restore, { id: appointment });
+    expect(await archived()).toEqual([]);
+    expect((await t.mutation(api.patients.setArchived, { ids: [patientId], archived: false })).done).toEqual([]);
+  });
+
   test("изменение графика предупреждает о будущих записях", async () => {
     const date = addDays(today, 1);
     await t.mutation(api.appointments.create, booking({ date }));
@@ -258,6 +282,16 @@ test("демо-данные согласованы: записи не перес
     const patients = await ctx.db.query("patients").collect();
     expect(patients.every((p) => p.stats.debt >= 0 && p.stats.paid >= 0)).toBe(true);
   });
+});
+
+test("номера страниц: края, соседи и пропуски", () => {
+  expect(pageNumbers(1, 1)).toEqual([1]);
+  expect(pageNumbers(3, 7)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+  expect(pageNumbers(1, 10)).toEqual([1, 2, 3, 4, 5, 0, 10]);
+  expect(pageNumbers(4, 10)).toEqual([1, 2, 3, 4, 5, 0, 10]);
+  expect(pageNumbers(5, 10)).toEqual([1, 0, 4, 5, 6, 0, 10]);
+  expect(pageNumbers(7, 10)).toEqual([1, 0, 6, 7, 8, 9, 10]);
+  expect(pageNumbers(10, 10)).toEqual([1, 0, 6, 7, 8, 9, 10]);
 });
 
 describe("Сотрудники", () => {

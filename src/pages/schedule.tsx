@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useSearchParams } from "react-router";
 import { api } from "../../convex/_generated/api";
 import { addDays, isDate } from "../../convex/lib/schedule";
+import { soonest } from "../lib/format";
 import { useLast, useNow } from "../lib/hooks";
 import { DateChip } from "../ui/date-picker";
 import { PageHead } from "../ui/toolbar";
@@ -23,8 +24,7 @@ export function SchedulePage() {
   useQuery(api.appointments.options);
 
   // Сегодня предлагаем ближайшие полчаса, а не прошедшее утро. В другие дни и поздно вечером — 09:00.
-  const next = Math.ceil(now.minute / 30) * 30;
-  const soon = date === now.date && next > 540 && next < 1200 ? next : undefined;
+  const soon = date === now.date ? soonest(now.minute) : undefined;
 
   return (
     <>

@@ -10,6 +10,7 @@ export function CategoriesDrawer<Id extends string>({
   title,
   items,
   usedBy,
+  example,
   onSave,
   onRemove,
   onClose,
@@ -17,6 +18,8 @@ export function CategoriesDrawer<Id extends string>({
   title: string;
   items: { _id: Id; name: string }[];
   usedBy: string;
+  /** Подсказка в поле новой категории. */
+  example: string;
   onSave: (name: string, id?: Id) => Promise<unknown>;
   onRemove: (id: Id, moveTo?: Id) => Promise<{ used: number }>;
   onClose: () => void;
@@ -39,7 +42,7 @@ export function CategoriesDrawer<Id extends string>({
           if ((await run(() => onSave(name))) !== undefined) setName("");
         }}
       >
-        <Input aria-label="Новая категория" placeholder="Новая категория" value={name} onChange={(e) => setName(e.target.value)} />
+        <Input aria-label="Новая категория" placeholder={example} value={name} onChange={(e) => setName(e.target.value)} />
         <Btn type="submit" icon={Plus} className="h-[46px]" disabled={busy || !name.trim()}>
           Создать
         </Btn>
@@ -76,7 +79,7 @@ export function CategoriesDrawer<Id extends string>({
                 <div className="mt-2 grid gap-2">
                   <Select aria-label="Новая категория для переноса" className="bg-white" value={move.to} onChange={(e) => setMove({ ...move, to: e.target.value as Id })}>
                     <option value="" disabled>
-                      Выберите категорию
+                      Куда перенести
                     </option>
                     {items
                       .filter((x) => x._id !== c._id)

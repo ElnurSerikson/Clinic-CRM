@@ -29,7 +29,8 @@ export function useFloating({
       if (e?.target === el) return; // прокрутка внутри самого окна
       const a = anchor.current!.getBoundingClientRect();
       if (fit) {
-        el.style.width = `${a.width}px`;
+        // Не уже 96 px: иначе рядом с галочкой не помещается даже двузначное число.
+        el.style.width = `${Math.max(a.width, 96)}px`;
         el.style.maxHeight = `${Math.min(fit, Math.max(innerHeight - a.bottom, a.top) - 16)}px`;
       }
       const [w, h] = [el.offsetWidth, el.offsetHeight];

@@ -1,9 +1,8 @@
-import { ArrowDownUp, ArrowLeft, Check, Search, SlidersHorizontal } from "lucide-react";
+import { ArrowDownUp, ArrowLeft, Search, SlidersHorizontal } from "lucide-react";
 import { createContext, useContext, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router";
-import { useMedia } from "../lib/hooks";
-import { Popover } from "./overlay";
+import { Drawer } from "./overlay";
 import { Btn, ClearX, cx } from "./ui";
 
 /** Место в мобильной шапке справа от кнопки меню. На планшете и компьютере его нет. */
@@ -127,99 +126,149 @@ export function Chips<K extends string>({
   );
 }
 
-export function Filters({ count, onReset, children }: { count: number; onReset: () => void; children: ReactNode }) {
-  const [open, set] = useState(false);
-  const mobile = !useMedia("(min-width: 768px)");
+/**
+ * Дровер параметров списка, общий для фильтров и сортировки. Выбор меняет черновик, список — только «Применить».
+ * Крестик и нажатие мимо оставляют всё как было, «Сбросить» сразу возвращает исходное.
+ */
+function ParamsDrawer<V extends object>({
+  title,
+  value,
+  initial,
+  onApply,
+  onClose,
+  children,
+}: {
+  title: string;
+  value: V;
+  initial: V;
+  onApply: (v: V) => void;
+  onClose: () => void;
+  children: (draft: V, set: (p: Partial<V>) => void) => ReactNode;
+}) {
+  const [draft, setDraft] = useState(value);
+  const clean = (Object.keys(initial) as (keyof V)[]).every((k) => value[k] === initial[k] && draft[k] === initial[k]);
+  const apply = (v: V) => {
+    onApply(v);
+    onClose();
+  };
   return (
-    <div className="relative max-md:flex-1">
-      <Btn variant="white" className="max-md:w-full" icon={SlidersHorizontal} aria-expanded={open} onClick={() => set(!open)}>
+    <Drawer
+      title={title}
+      onClose={onClose}
+      footer={
+        <>
+          <Btn variant="soft" disabled={clean} onClick={() => apply(initial)}>
+            Сбросить
+          </Btn>
+          <Btn onClick={() => apply(draft)}>Применить</Btn>
+        </>
+      }
+    >
+      {children(draft, (p) => setDraft((x) => ({ ...x, ...p })))}
+    </Drawer>
+  );
+}
+
+export function Filters<V extends object>({
+  count,
+  value,
+  initial,
+  onApply,
+  children,
+}: {
+  /** Сколько фильтров применено: число на кнопке. */
+  count: number;
+  value: V;
+  initial: V;
+  onApply: (v: V) => void;
+  children: (draft: V, set: (p: Partial<V>) => void) => ReactNode;
+}) {
+  const [open, set] = useState(false);
+  return (
+    <div className="max-md:flex-1">
+      <Btn variant="white" className="max-md:w-full" icon={SlidersHorizontal} aria-haspopup="dialog" onClick={() => set(true)}>
         Фильтры
         {count > 0 && (
           <span className="num grid size-5 place-items-center rounded-full bg-sec text-[11px] text-white">{count}</span>
         )}
       </Btn>
-      <Popover
-        open={open}
-        onClose={() => set(false)}
-        title="Фильтры"
-        mobile={mobile}
-        footer={
-          <>
-            <Btn sm variant="soft" disabled={!count} onClick={onReset}>
-              Сбросить
-            </Btn>
-            <Btn sm onClick={() => set(false)}>
-              Готово
-            </Btn>
-          </>
-        }
-      >
-        {children}
-      </Popover>
+      {open && (
+        <ParamsDrawer title="Фильтры" value={value} initial={initial} onApply={onApply} onClose={() => set(false)}>
+          {children}
+        </ParamsDrawer>
+      )}
     </div>
   );
 }
 
-export type SortState<K extends string> = { key: K; desc: boolean };
-/** labels: критерий → [название, подпись по возрастанию, подпись по убыванию или null]. */
+/** Готовый вариант порядка: подпись, по чему сравнивать и с большего ли начинать. */
+export type SortOption<T> = { label: string; by: (r: T) => string | number | undefined | null; desc?: boolean };
+
+/** Сортировка списком готовых вариантов: активен всегда ровно один. */
 export function Sort<K extends string>({
-  labels,
+  options,
   value,
-  onChange,
+  initial,
+  onApply,
 }: {
-  labels: Record<K, [string, string, string | null]>;
-  value: SortState<K>;
-  onChange: (s: SortState<K>) => void;
+  options: Record<K, { label: string }>;
+  value: K;
+  initial: K;
+  onApply: (k: K) => void;
 }) {
   const [open, set] = useState(false);
-  const mobile = !useMedia("(min-width: 768px)");
   return (
-    <div className="relative max-md:flex-1">
-      <Btn variant="white" className="max-md:w-full" icon={ArrowDownUp} aria-expanded={open} onClick={() => set(!open)}>
+    <div className="max-md:flex-1">
+      <Btn variant="white" className="max-md:w-full" icon={ArrowDownUp} aria-haspopup="dialog" onClick={() => set(true)}>
         Сортировка
       </Btn>
-      <Popover open={open} onClose={() => set(false)} title="Сортировка" mobile={mobile}>
-        {(Object.keys(labels) as K[]).map((k) => {
-          const [name, asc, desc] = labels[k];
-          return (
-            <div key={k} role="group" aria-label={name} className="grid gap-1">
-              <span className="px-1 text-[12.5px] text-mut">{name}</span>
-              <div className="flex gap-1.5">
-                {[asc, desc].map((text, i) => {
-                  if (!text) return null;
-                  const on = value.key === k && value.desc === (i === 1);
-                  return (
-                    <button
-                      key={text}
-                      type="button"
-                      aria-pressed={on}
-                      onClick={() => {
-                        onChange({ key: k, desc: i === 1 });
-                        set(false);
-                      }}
-                      className={cx(
-                        "flex min-h-9 flex-1 items-center justify-center gap-1.5 rounded-xl px-2 text-[12.5px] leading-tight",
-                        on ? "bg-sec text-white" : "bg-soft hover:bg-navy-t",
-                      )}
-                    >
-                      {on && <Check className="size-3.5 flex-none" />}
-                      {text}
-                    </button>
-                  );
-                })}
-              </div>
+      {open && (
+        <ParamsDrawer
+          title="Сортировка"
+          value={{ key: value }}
+          initial={{ key: initial }}
+          onApply={(v) => onApply(v.key)}
+          onClose={() => set(false)}
+        >
+          {(d, change) => (
+            <div role="radiogroup" aria-label="Сортировка" className="grid gap-2">
+              {(Object.keys(options) as K[]).map((k) => (
+                <label
+                  key={k}
+                  className={cx(
+                    "relative flex min-h-[50px] cursor-pointer items-center gap-3 rounded-fld px-4 py-2.5 leading-snug transition select-none has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-navy",
+                    d.key === k ? "bg-navy-t font-medium" : "bg-soft hover:bg-navy-t",
+                  )}
+                >
+                  <input
+                    type="radio"
+                    name="sort"
+                    checked={d.key === k}
+                    onChange={() => change({ key: k })}
+                    className="absolute inset-0 cursor-pointer opacity-0"
+                  />
+                  <span
+                    aria-hidden
+                    className={cx(
+                      "size-5 flex-none rounded-full bg-white transition-[border-width,border-color]",
+                      d.key === k ? "border-[6px] border-navy" : "border-[1.5px] border-navy-3",
+                    )}
+                  />
+                  {options[k].label}
+                </label>
+              ))}
             </div>
-          );
-        })}
-      </Popover>
+          )}
+        </ParamsDrawer>
+      )}
     </div>
   );
 }
 
 /** Пустые значения всегда в конце, независимо от направления. */
-export function sortBy<T>(rows: T[], get: (r: T) => string | number | undefined | null, desc: boolean) {
+export function sortBy<T>(rows: T[], { by, desc }: SortOption<T>) {
   return [...rows].sort((a, b) => {
-    const [x, y] = [get(a), get(b)];
+    const [x, y] = [by(a), by(b)];
     if (x == null || y == null) return x == null ? (y == null ? 0 : 1) : -1;
     const r = typeof x === "string" ? x.localeCompare(y as string, "ru") : x - (y as number);
     return desc ? -r : r;

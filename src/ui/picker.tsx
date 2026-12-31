@@ -1,18 +1,16 @@
 import { useState } from "react";
 import { Input, cx } from "./ui";
 
-/** Список с поиском: для выбора одного или нескольких элементов справочника. */
+/** Список с поиском: для выбора нескольких элементов справочника. */
 export function Picker<Id extends string>({
   items,
   selected,
   onToggle,
-  single,
   placeholder,
 }: {
   items: { id: Id; label: string; note?: string }[];
   selected: Id[];
   onToggle: (id: Id, on: boolean) => void;
-  single?: boolean;
   placeholder: string;
 }) {
   const [q, set] = useState("");
@@ -29,8 +27,6 @@ export function Picker<Id extends string>({
             <label key={i.id} className={cx("flex min-h-10 items-center gap-3 rounded-xl px-3 py-1.5", on ? "bg-navy-t" : "hover:bg-soft")}>
               <input
                 type="checkbox"
-                role={single ? "radio" : undefined}
-                aria-checked={on}
                 checked={on}
                 onChange={(e) => onToggle(i.id, e.target.checked)}
                 className="size-[18px] flex-none accent-navy"

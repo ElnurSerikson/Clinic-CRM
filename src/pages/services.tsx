@@ -9,7 +9,7 @@ import { useAutosave } from "../lib/autosave";
 import { useAction } from "../lib/hooks";
 import { Drawer } from "../ui/overlay";
 import { Picker } from "../ui/picker";
-import { Chips, Filters, PageHead, SearchBox, Sort, sortBy, type SortState } from "../ui/toolbar";
+import { Chips, Filters, PageHead, SearchBox, Sort, sortBy, type SortOption } from "../ui/toolbar";
 import { DurationSelect } from "../ui/duration-select";
 import { Options, Select } from "../ui/select";
 import { Area, Btn, Card, Cell, Empty, Field, Input, Loading, MoneyInput, Row, Table, Tag, Toggle } from "../ui/ui";
@@ -24,17 +24,13 @@ const inChip: Record<keyof typeof CHIPS, (s: S) => boolean> = {
   inactive: (s) => !s.active,
 };
 const SORT = {
-  name: ["Название", "А–Я", "Я–А"],
-  price: ["Стоимость", "Меньше → больше", "Больше → меньше"],
-  duration: ["Продолжительность", "Меньше → больше", "Больше → меньше"],
-  doctors: ["Количество врачей", "Меньше → больше", "Больше → меньше"],
-} satisfies Record<string, [string, string, string]>;
-const sortValue: Record<keyof typeof SORT, (s: S) => string | number> = {
-  name: (s) => s.name,
-  price: (s) => s.price,
-  duration: (s) => s.duration,
-  doctors: (s) => s.doctorIds.length,
-};
+  name: { label: "По названию, от А до Я", by: (s) => s.name },
+  cheap: { label: "Сначала дешевле", by: (s) => s.price },
+  costly: { label: "Сначала дороже", by: (s) => s.price, desc: true },
+  quick: { label: "Короче по времени", by: (s) => s.duration },
+  doctors: { label: "Больше врачей", by: (s) => s.doctorIds.length, desc: true },
+} satisfies Record<string, SortOption<S>>;
+const SORT0: keyof typeof SORT = "name";
 const NONE = { category: "", doctor: "", status: "", online: "" };
 
 export function ServicesPage() {
@@ -46,9 +42,8 @@ export function ServicesPage() {
   const [q, setQ] = useState("");
   const [chip, setChip] = useState<keyof typeof CHIPS>("all");
   const [f, setF] = useState(NONE);
-  const [sort, setSort] = useState<SortState<keyof typeof SORT>>({ key: "name", desc: false });
+  const [sort, setSort] = useState<keyof typeof SORT>(SORT0);
   const [open, setOpen] = useState<S | "new" | "categories" | null>(null);
-  const set = (p: Partial<typeof NONE>) => setF((x) => ({ ...x, ...p }));
 
   const filtered = (rows ?? []).filter(
     (s) =>
@@ -58,7 +53,7 @@ export function ServicesPage() {
       (!f.status || (f.status === "on") === s.active) &&
       (!f.online || (f.online === "on") === s.online),
   );
-  const shown = sortBy(filtered.filter(inChip[chip]), sortValue[sort.key], sort.desc);
+  const shown = sortBy(filtered.filter(inChip[chip]), SORT[sort]);
 
   return (
     <>
@@ -67,41 +62,45 @@ export function ServicesPage() {
         bar={
           <>
             <SearchBox value={q} onChange={setQ} placeholder="Название услуги" />
-            <Filters count={Object.values(f).filter(Boolean).length} onReset={() => setF(NONE)}>
-              <Field label="Категория">
-                <Select value={f.category} onChange={(e) => set({ category: e.target.value })}>
-                  <option value="">Все</option>
-                  {categories?.map((c) => (
-                    <option key={c._id} value={c._id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-              <Field label="Врач">
-                <Select value={f.doctor} onChange={(e) => set({ doctor: e.target.value })}>
-                  <option value="">Все</option>
-                  {doctors?.map((d) => (
-                    <option key={d._id} value={d._id}>
-                      {d.name}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-              <Field label="Статус">
-                <Select value={f.status} onChange={(e) => set({ status: e.target.value })}>
-                  <option value="">Все</option>
-                  <Options of={{ on: "Активные", off: "Неактивные" }} />
-                </Select>
-              </Field>
-              <Field label="Онлайн-бронирование">
-                <Select value={f.online} onChange={(e) => set({ online: e.target.value })}>
-                  <option value="">Все</option>
-                  <Options of={{ on: "Доступно", off: "Недоступно" }} />
-                </Select>
-              </Field>
+            <Filters count={Object.values(f).filter(Boolean).length} value={f} initial={NONE} onApply={setF}>
+              {(f, set) => (
+                <>
+                  <Field label="Категория">
+                    <Select value={f.category} onChange={(e) => set({ category: e.target.value })}>
+                      <option value="">Все</option>
+                      {categories?.map((c) => (
+                        <option key={c._id} value={c._id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                  <Field label="Врач">
+                    <Select value={f.doctor} onChange={(e) => set({ doctor: e.target.value })}>
+                      <option value="">Все</option>
+                      {doctors?.map((d) => (
+                        <option key={d._id} value={d._id}>
+                          {d.name}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                  <Field label="Статус">
+                    <Select value={f.status} onChange={(e) => set({ status: e.target.value })}>
+                      <option value="">Все</option>
+                      <Options of={{ on: "Активные", off: "Неактивные" }} />
+                    </Select>
+                  </Field>
+                  <Field label="Онлайн-бронирование">
+                    <Select value={f.online} onChange={(e) => set({ online: e.target.value })}>
+                      <option value="">Все</option>
+                      <Options of={{ on: "Доступно", off: "Недоступно" }} />
+                    </Select>
+                  </Field>
+                </>
+              )}
             </Filters>
-            <Sort labels={SORT} value={sort} onChange={setSort} />
+            <Sort options={SORT} value={sort} initial={SORT0} onApply={setSort} />
           </>
         }
       >
@@ -166,6 +165,7 @@ export function ServicesPage() {
         <CategoriesDrawer
           title="Категории услуг"
           usedBy="услуг"
+          example="Например, УЗИ"
           items={categories}
           onSave={(name, id) => saveCategory({ name, id })}
           onRemove={(id, moveTo) => removeCategory({ id, moveTo })}
@@ -212,7 +212,6 @@ function ServiceDrawer({
       title={s ? "Услуга" : "Новая услуга"}
       onClose={onClose}
       auto={auto}
-      filled={!s && f !== initial}
       footer={
         s ? undefined : (
           <Btn type="submit" form="service" disabled={busy}>
@@ -231,12 +230,12 @@ function ServiceDrawer({
         }}
       >
         <Field label="Название услуги">
-          <Input required value={f.name} onChange={(e) => set({ name: e.target.value }, "pause")} />
+          <Input required placeholder="Например, приём терапевта" value={f.name} onChange={(e) => set({ name: e.target.value }, "pause")} />
         </Field>
         <Field label="Категория" hint={categories.length ? undefined : "Сначала создайте категорию кнопкой «Категории»"}>
           <Select required value={f.categoryId} onChange={(e) => set({ categoryId: e.target.value as Id<"serviceCategories"> })}>
             <option value="" disabled>
-              Выберите категорию
+              К какому направлению относится
             </option>
             {categories.map((c) => (
               <option key={c._id} value={c._id}>
@@ -245,9 +244,9 @@ function ServiceDrawer({
             ))}
           </Select>
         </Field>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Стоимость">
-            <MoneyInput required value={f.price} onChange={(price) => set({ price }, "blur")} />
+            <MoneyInput required placeholder="Например, 15 000" value={f.price} onChange={(price) => set({ price }, "blur")} />
           </Field>
           <Field label="Продолжительность, мин">
             <DurationSelect value={f.duration} onChange={(duration) => set({ duration })} />
@@ -256,14 +255,14 @@ function ServiceDrawer({
         <div className="grid gap-1.5">
           <span className="text-[13px] text-tx2">Врачи, оказывающие услугу · {f.doctorIds.length}</span>
           <Picker
-            placeholder="Найти врача"
+            placeholder="Имя или специализация"
             items={doctors.map((d) => ({ id: d._id, label: d.name, note: d.active ? d.specialization : "Неактивен" }))}
             selected={f.doctorIds}
             onToggle={(id, on) => set({ doctorIds: on ? [...f.doctorIds, id] : f.doctorIds.filter((x) => x !== id) })}
           />
         </div>
         <Field label="Описание">
-          <Area value={f.description} onChange={(e) => set({ description: e.target.value }, "pause")} />
+          <Area placeholder="Что входит в услугу и как к ней подготовиться" value={f.description} onChange={(e) => set({ description: e.target.value }, "pause")} />
         </Field>
         <Toggle label="Услуга активна" hint="Доступна для новых записей" checked={f.active} onChange={(active) => set({ active })} />
         <Toggle label="Онлайн-бронирование" hint="Пациент может записаться сам через сайт" checked={f.online} onChange={(online) => set({ online })} />

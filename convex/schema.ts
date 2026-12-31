@@ -100,6 +100,8 @@ export default defineSchema({
     allergies: v.optional(v.string()),
     chronic: v.optional(v.string()),
     contraindications: v.optional(v.string()),
+    /** Когда карточку убрали в архив. История, записи и платежи при этом остаются. */
+    archivedAt: v.optional(v.number()),
     /** Производные показатели. Меняются только через recomputePatient. */
     stats: v.object({
       visits: v.number(),

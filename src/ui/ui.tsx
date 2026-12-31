@@ -289,7 +289,7 @@ export function Avatar({
   const face = src ? (
     <img src={src} alt="" className="size-full rounded-full object-cover" />
   ) : (
-    <span className="grid size-full place-items-center rounded-full bg-navy-t font-medium transition group-hover:bg-navy-l">{initials}</span>
+    <span className="grid size-full place-items-center rounded-full bg-navy-t font-medium transition group-hover:bg-navy-l group-data-on:bg-navy-l">{initials}</span>
   );
   if (!onPick)
     return (
@@ -338,20 +338,44 @@ export const Loading = ({ rows = 5 }: { rows?: number }) => (
 );
 
 /** Таблица в стиле кита: строки-капсулы. Первая ячейка должна содержать ссылку или кнопку. */
-export function Table({ head, children, min = 760 }: { head: (string | [string, "right"])[]; children: ReactNode; min?: number }) {
+type Head = string | [text: string, align: "right" | "left", className?: string];
+/** lead — галочка «выбрать всё» в шапке, tail — справа есть колонка действий. */
+export function Table({
+  head,
+  children,
+  min = 760,
+  lead,
+  tail,
+}: {
+  head: Head[];
+  children: ReactNode;
+  min?: number;
+  lead?: ReactNode;
+  tail?: boolean;
+}) {
   return (
     <div className="-mx-2 overflow-x-auto px-2">
       <table className="w-full border-separate border-spacing-y-2" style={{ minWidth: min }}>
         <thead>
           <tr>
+            {lead && (
+              <th scope="col" className="w-px p-0 align-bottom">
+                {lead}
+              </th>
+            )}
             {head.map((h) => {
-              const [text, right] = Array.isArray(h) ? h : [h];
+              const [text, align, className] = Array.isArray(h) ? h : [h];
               return (
-                <th key={text} scope="col" className={cx("px-3.5 pb-0.5 text-[13px] font-normal whitespace-nowrap text-mut", right ? "text-right" : "text-left")}>
+                <th key={text} scope="col" className={cx("px-3.5 pb-0.5 text-[13px] font-normal whitespace-nowrap text-mut", align === "right" ? "text-right" : "text-left", className)}>
                   {text}
                 </th>
               );
             })}
+            {tail && (
+              <th scope="col" className="w-px">
+                <span className="sr-only">Действия</span>
+              </th>
+            )}
           </tr>
         </thead>
         <tbody>{children}</tbody>
@@ -359,15 +383,15 @@ export function Table({ head, children, min = 760 }: { head: (string | [string, 
     </div>
   );
 }
-export const Row = ({ onClick, children }: { onClick?: () => void; children: ReactNode }) => (
-  <tr onClick={onClick} className={cx("group", onClick && "cursor-pointer")}>
+export const Row = ({ onClick, on, children }: { onClick?: () => void; on?: boolean; children: ReactNode }) => (
+  <tr onClick={onClick} data-on={on || undefined} className={cx("group", onClick && "cursor-pointer")}>
     {children}
   </tr>
 );
 export const Cell = ({ right, className, children }: { right?: boolean; className?: string; children: ReactNode }) => (
   <td
     className={cx(
-      "bg-soft px-3.5 py-2.5 transition first:rounded-l-in last:rounded-r-in group-hover:bg-navy-t",
+      "bg-soft px-3.5 py-2.5 transition first:rounded-l-in last:rounded-r-in group-hover:bg-navy-t group-data-on:bg-navy-t",
       right && "num text-right whitespace-nowrap",
       className,
     )}

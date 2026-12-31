@@ -11,8 +11,7 @@ import { useAction, useLast, useNow } from "../lib/hooks";
 import { DateInput } from "../ui/date-picker";
 import { Drawer } from "../ui/overlay";
 import { BookingsDialog } from "./bookings-dialog";
-import { Picker } from "../ui/picker";
-import { Chips, Filters, PageHead, SearchBox, Sort, sortBy, type SortState } from "../ui/toolbar";
+import { Chips, Filters, PageHead, SearchBox, Sort, sortBy, type SortOption } from "../ui/toolbar";
 import { Options, Select } from "../ui/select";
 import { Avatar, Btn, Card, Empty, Field, Input, Loading, Tag, Toggle } from "../ui/ui";
 import { checkPerson, emptyPerson, fromForm, PersonFields, toForm } from "./person-fields";
@@ -26,35 +25,29 @@ const inChip: Record<keyof typeof CHIPS, (d: D) => boolean> = {
   inactive: (d) => !d.active,
 };
 const SORT = {
-  name: ["ФИО", "А–Я", "Я–А"],
-  next: ["Ближайшее свободное окно", "От ближайшего к позднему", null],
-  load: ["Загруженность за 30 дней", "Меньше → больше", "Больше → меньше"],
-  exp: ["Стаж", "Меньше → больше", "Больше → меньше"],
-  revenue: ["Выручка за 30 дней", "Меньше → больше", "Больше → меньше"],
-} satisfies Record<string, [string, string, string | null]>;
+  name: { label: "По ФИО, от А до Я", by: (d) => d.name },
+  next: { label: "Раньше свободное окно", by: (d) => d.next && `${d.next.date} ${String(d.next.start).padStart(4, "0")}` },
+  busy: { label: "Больше загруженность за 30 дней", by: (d) => d.load, desc: true },
+  idle: { label: "Меньше загруженность за 30 дней", by: (d) => d.load },
+  // Чем раньше начал практику, тем больше стаж.
+  exp: { label: "Больше стаж", by: (d) => d.practiceSince },
+  revenue: { label: "Больше выручка за 30 дней", by: (d) => d.revenue, desc: true },
+} satisfies Record<string, SortOption<D>>;
+const SORT0: keyof typeof SORT = "name";
 const NONE = { spec: "", service: "" as Id<"services"> | "", free: "", date: "", status: "" };
 
 export function DoctorsPage() {
   const { date: today, minute } = useNow(15);
-  const year = Number(today.slice(0, 4));
   const [q, setQ] = useState("");
   const [chip, setChip] = useState<keyof typeof CHIPS>("all");
   const [f, setF] = useState(NONE);
-  const [sort, setSort] = useState<SortState<keyof typeof SORT>>({ key: "name", desc: false });
+  const [sort, setSort] = useState<keyof typeof SORT>(SORT0);
   const [adding, setAdding] = useState(false);
   const navigate = useNavigate();
-  const set = (p: Partial<typeof NONE>) => setF((x) => ({ ...x, ...p }));
   const onDate = f.free === "date" && f.date ? f.date : undefined;
   const rows = useLast(useQuery(api.doctors.list, { today, minute, onDate }));
   const services = useQuery(api.services.list);
 
-  const sortValue: Record<keyof typeof SORT, (d: D) => string | number | undefined> = {
-    name: (d) => d.name,
-    next: (d) => d.next && `${d.next.date} ${String(d.next.start).padStart(4, "0")}`,
-    load: (d) => d.load,
-    exp: (d) => d.practiceSince && year - d.practiceSince,
-    revenue: (d) => d.revenue,
-  } as Record<keyof typeof SORT, (d: D) => string | number | undefined>;
   const filtered = (rows ?? []).filter(
     (d) =>
       `${d.name} ${d.specialization}`.toLowerCase().includes(q.trim().toLowerCase()) &&
@@ -64,7 +57,7 @@ export function DoctorsPage() {
         (f.free === "today" ? d.freeToday : f.free === "tomorrow" ? d.freeTomorrow : !onDate || d.freeOnDate)) &&
       (!f.status || (f.status === "on") === d.active),
   );
-  const shown = sortBy(filtered.filter(inChip[chip]), sortValue[sort.key], sort.desc);
+  const shown = sortBy(filtered.filter(inChip[chip]), SORT[sort]);
   const specs = [...new Set(rows?.map((d) => d.specialization))].sort((a, b) => a.localeCompare(b, "ru"));
 
   return (
@@ -74,42 +67,46 @@ export function DoctorsPage() {
         bar={
           <>
             <SearchBox value={q} onChange={setQ} placeholder="ФИО или специализация" />
-            <Filters count={[f.spec, f.service, f.free, f.status].filter(Boolean).length} onReset={() => setF(NONE)}>
-              <Field label="Специализация">
-                <Select value={f.spec} onChange={(e) => set({ spec: e.target.value })}>
-                  <option value="">Все</option>
-                  {specs.map((s) => (
-                    <option key={s}>{s}</option>
-                  ))}
-                </Select>
-              </Field>
-              <Field label="Доступность">
-                <Select value={f.free} onChange={(e) => set({ free: e.target.value, date: "" })}>
-                  <option value="">Все</option>
-                  <Options of={{ today: "Сегодня", tomorrow: "Завтра", date: "Выбранная дата" }} />
-                </Select>
-              </Field>
-              {f.free === "date" && (
-                <DateInput aria-label="Дата доступности" min={today} value={f.date} onChange={(date) => set({ date })} />
+            <Filters count={[f.spec, f.service, f.free, f.status].filter(Boolean).length} value={f} initial={NONE} onApply={setF}>
+              {(f, set) => (
+                <>
+                  <Field label="Специализация">
+                    <Select value={f.spec} onChange={(e) => set({ spec: e.target.value })}>
+                      <option value="">Все</option>
+                      {specs.map((s) => (
+                        <option key={s}>{s}</option>
+                      ))}
+                    </Select>
+                  </Field>
+                  <Field label="Доступность">
+                    <Select value={f.free} onChange={(e) => set({ free: e.target.value, date: "" })}>
+                      <option value="">Все</option>
+                      <Options of={{ today: "Сегодня", tomorrow: "Завтра", date: "Выбранная дата" }} />
+                    </Select>
+                  </Field>
+                  {f.free === "date" && (
+                    <DateInput aria-label="Дата доступности" min={today} value={f.date} onChange={(date) => set({ date })} />
+                  )}
+                  <Field label="Статус">
+                    <Select value={f.status} onChange={(e) => set({ status: e.target.value })}>
+                      <option value="">Все</option>
+                      <Options of={{ on: "Активные", off: "Неактивные" }} />
+                    </Select>
+                  </Field>
+                  <Field label="Услуга">
+                    <Select value={f.service} onChange={(e) => set({ service: e.target.value as typeof f.service })}>
+                      <option value="">Все</option>
+                      {services?.map((x) => (
+                        <option key={x._id} value={x._id}>
+                          {x.name}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                </>
               )}
-              <Field label="Статус">
-                <Select value={f.status} onChange={(e) => set({ status: e.target.value })}>
-                  <option value="">Все</option>
-                  <Options of={{ on: "Активные", off: "Неактивные" }} />
-                </Select>
-              </Field>
-              <div className="grid gap-1.5">
-                <span className="text-[13px] text-tx2">Услуга</span>
-                <Picker
-                  single
-                  placeholder="Найти услугу"
-                  items={(services ?? []).map((s) => ({ id: s._id, label: s.name }))}
-                  selected={f.service ? [f.service] : []}
-                  onToggle={(id, on) => set({ service: on ? id : "" })}
-                />
-              </div>
             </Filters>
-            <Sort labels={SORT} value={sort} onChange={setSort} />
+            <Sort options={SORT} value={sort} initial={SORT0} onApply={setSort} />
           </>
         }
       >
@@ -205,10 +202,9 @@ export function DoctorForm({ doctor, onClose, onCreated }: { doctor?: Doc<"docto
   const { draft: f, set } = auto;
   return (
     <Drawer
-      title={doctor ? "Анкета врача" : "Новый врач"}
+      title={doctor ? "Врач" : "Новый врач"}
       onClose={onClose}
       auto={auto}
-      filled={!doctor && f !== initial}
       footer={
         doctor ? undefined : (
           <Btn type="submit" form="doctor" disabled={busy}>
@@ -227,11 +223,11 @@ export function DoctorForm({ doctor, onClose, onCreated }: { doctor?: Doc<"docto
           if (id) onCreated?.(id);
         }}
       >
-        <PersonFields value={f.person} onChange={(person) => set({ person }, "pause")} email />
+        <PersonFields value={f.person} onChange={(person) => set({ person }, "pause")} email pairs />
         <Field label="Специализация">
-          <Input required value={f.specialization} onChange={(e) => set({ specialization: e.target.value }, "pause")} />
+          <Input required placeholder="Например, терапевт" value={f.specialization} onChange={(e) => set({ specialization: e.target.value }, "pause")} />
         </Field>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Год начала практики" hint="По нему считается стаж">
             <Input type="number" min={1941} placeholder="Например, 2012" value={f.practiceSince} onChange={(e) => set({ practiceSince: e.target.value }, "pause")} />
           </Field>

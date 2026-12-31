@@ -121,10 +121,12 @@ const NoRows = ({ any, what }: { any: boolean; what: string }) => (
 
 /* ---------- Доходы ---------- */
 
+const NO_INCOME = { method: "", kind: "" };
+
 function IncomeTab({ range, dates }: TabProps) {
   const rows = useLast(useQuery(api.finance.income, range));
   const [q, setQ] = useState("");
-  const [f, setF] = useState({ method: "", kind: "" });
+  const [f, setF] = useState(NO_INCOME);
   const [openId, open] = useState<string | null>(null);
   const shown = (rows ?? []).filter(
     (r) => has(q, r.patient, r.doctor, r.service) && (!f.method || r.method === f.method) && (!f.kind || r.kind === f.kind),
@@ -135,19 +137,23 @@ function IncomeTab({ range, dates }: TabProps) {
       {dates}
       <div className="flex flex-wrap gap-2">
         <SearchBox value={q} onChange={setQ} placeholder="Пациент, врач или услуга" />
-        <Filters count={Object.values(f).filter(Boolean).length} onReset={() => setF({ method: "", kind: "" })}>
-          <Field label="Способ оплаты">
-            <Select value={f.method} onChange={(e) => setF({ ...f, method: e.target.value })}>
-              <option value="">Все</option>
-              <Options of={METHOD} />
-            </Select>
-          </Field>
-          <Field label="Операция">
-            <Select value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}>
-              <option value="">Все</option>
-              <Options of={{ payment: "Оплаты", refund: "Возвраты" }} />
-            </Select>
-          </Field>
+        <Filters count={Object.values(f).filter(Boolean).length} value={f} initial={NO_INCOME} onApply={setF}>
+          {(f, set) => (
+            <>
+              <Field label="Способ оплаты">
+                <Select value={f.method} onChange={(e) => set({ method: e.target.value })}>
+                  <option value="">Все</option>
+                  <Options of={METHOD} />
+                </Select>
+              </Field>
+              <Field label="Операция">
+                <Select value={f.kind} onChange={(e) => set({ kind: e.target.value })}>
+                  <option value="">Все</option>
+                  <Options of={{ payment: "Оплаты", refund: "Возвраты" }} />
+                </Select>
+              </Field>
+            </>
+          )}
         </Filters>
       </div>
       <Totals
@@ -205,7 +211,6 @@ function IncomeDrawer({ r, onClose }: { r: Income; onClose: () => void }) {
     <Drawer
       title={isRefund ? "Возврат" : "Оплата"}
       onClose={onClose}
-      filled={refunding && reason !== ""}
       footer={
         isRefund ? undefined : refunding ? (
           <>
@@ -261,10 +266,10 @@ function IncomeDrawer({ r, onClose }: { r: Income; onClose: () => void }) {
         >
           <h3 className="text-[15px]">Возврат</h3>
           <Field label="Сумма возврата" hint={`Можно вернуть до ${money(rest)}`}>
-            <MoneyInput required value={amount} onChange={setAmount} />
+            <MoneyInput required placeholder="Вся сумма или часть" value={amount} onChange={setAmount} />
           </Field>
           <Field label="Причина возврата">
-            <Area required value={reason} onChange={(e) => setReason(e.target.value)} />
+            <Area required placeholder="Например, пациент отказался от процедуры" value={reason} onChange={(e) => setReason(e.target.value)} />
           </Field>
           <p className="text-[13px] text-mut">
             CRM только учитывает возврат, деньги нужно вернуть пациенту отдельно. Если услуга оказана, а её стоимость не снижена, сумма
@@ -278,13 +283,15 @@ function IncomeDrawer({ r, onClose }: { r: Income; onClose: () => void }) {
 
 /* ---------- Расходы ---------- */
 
+const NO_EXPENSE = { category: "", method: "" };
+
 function ExpensesTab({ range, today, dates, action, onAction }: TabProps) {
   const rows = useLast(useQuery(api.finance.expenses, range));
   const categories = useQuery(api.finance.categories);
   const saveCategory = useMutation(api.finance.saveCategory);
   const removeCategory = useMutation(api.finance.removeCategory);
   const [q, setQ] = useState("");
-  const [f, setF] = useState({ category: "", method: "" });
+  const [f, setF] = useState(NO_EXPENSE);
   const [row, open] = useState<Expense | null>(null);
   const shown = (rows ?? []).filter(
     (r) => has(q, r.title, r.comment) && (!f.category || r.categoryId === f.category) && (!f.method || r.method === f.method),
@@ -294,18 +301,22 @@ function ExpensesTab({ range, today, dates, action, onAction }: TabProps) {
       {dates}
       <div className="flex flex-wrap gap-2">
         <SearchBox value={q} onChange={setQ} placeholder="Наименование расхода" />
-        <Filters count={Object.values(f).filter(Boolean).length} onReset={() => setF({ category: "", method: "" })}>
-          <Field label="Категория">
-            <Select value={f.category} onChange={(e) => setF({ ...f, category: e.target.value })}>
-              <option value="">Все</option>
-              {categories?.map((c) => (
-                <option key={c._id} value={c._id}>
-                  {c.name}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <MethodFilter value={f.method} onChange={(method) => setF({ ...f, method })} />
+        <Filters count={Object.values(f).filter(Boolean).length} value={f} initial={NO_EXPENSE} onApply={setF}>
+          {(f, set) => (
+            <>
+              <Field label="Категория">
+                <Select value={f.category} onChange={(e) => set({ category: e.target.value })}>
+                  <option value="">Все</option>
+                  {categories?.map((c) => (
+                    <option key={c._id} value={c._id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <MethodFilter value={f.method} onChange={(method) => set({ method })} />
+            </>
+          )}
         </Filters>
       </div>
       <Totals items={[["Итого расходов", total(shown)]]} />
@@ -336,6 +347,7 @@ function ExpensesTab({ range, today, dates, action, onAction }: TabProps) {
         <CategoriesDrawer
           title="Категории расходов"
           usedBy="расходов"
+          example="Например, аренда"
           items={categories}
           onSave={(name, id) => saveCategory({ name, id })}
           onRemove={(id, moveTo) => removeCategory({ id, moveTo })}
@@ -368,9 +380,9 @@ const MethodFilter = ({ value, onChange }: { value: string; onChange: (m: string
 
 function AmountAndMethod({ f, set }: { f: { amount: number | null; method: OutMethod }; set: (p: { amount?: number | null; method?: OutMethod }) => void }) {
   return (
-    <div className="grid grid-cols-2 gap-3">
+    <div className="grid gap-3 sm:grid-cols-2">
       <Field label="Сумма">
-        <MoneyInput required value={f.amount} onChange={(amount) => set({ amount })} />
+        <MoneyInput required placeholder="Например, 50 000" value={f.amount} onChange={(amount) => set({ amount })} />
       </Field>
       <Field label="Способ оплаты">
         <Select value={f.method} onChange={(e) => set({ method: e.target.value as OutMethod })}>
@@ -402,7 +414,6 @@ function ExpenseDrawer({ e, today, categories, onClose }: { e: Expense | null; t
       title={e ? "Расход" : "Новый расход"}
       onClose={onClose}
       auto={auto}
-      filled={!e && f !== initial}
       footer={
         e ? undefined : (
           <Btn type="submit" form="expense" disabled={busy}>
@@ -426,7 +437,7 @@ function ExpenseDrawer({ e, today, categories, onClose }: { e: Expense | null; t
         <Field label="Категория расхода">
           <Select required value={f.categoryId} onChange={(x) => set({ categoryId: x.target.value as Id<"expenseCategories"> })}>
             <option value="" disabled>
-              Выберите категорию
+              На что потратили
             </option>
             {categories.map((c) => (
               <option key={c._id} value={c._id}>
@@ -436,11 +447,11 @@ function ExpenseDrawer({ e, today, categories, onClose }: { e: Expense | null; t
           </Select>
         </Field>
         <Field label="Наименование расхода">
-          <Input required value={f.title} onChange={(x) => set({ title: x.target.value }, "pause")} />
+          <Input required placeholder="Например, перчатки и маски" value={f.title} onChange={(x) => set({ title: x.target.value }, "pause")} />
         </Field>
         <AmountAndMethod f={f} set={set} />
         <Field label="Комментарий">
-          <Area value={f.comment} onChange={(x) => set({ comment: x.target.value }, "pause")} />
+          <Area placeholder="Например, поставщик и номер счёта" value={f.comment} onChange={(x) => set({ comment: x.target.value }, "pause")} />
         </Field>
       </form>
     </Drawer>
@@ -449,19 +460,25 @@ function ExpenseDrawer({ e, today, categories, onClose }: { e: Expense | null; t
 
 /* ---------- Зарплаты ---------- */
 
+const NO_SALARY = { method: "" };
+
 function SalariesTab({ range, today, dates, action, onAction }: TabProps) {
   const rows = useLast(useQuery(api.finance.salaries, range));
   const [q, setQ] = useState("");
-  const [method, setMethod] = useState("");
+  const [f, setF] = useState(NO_SALARY);
   const [row, open] = useState<Salary | null>(null);
-  const shown = (rows ?? []).filter((r) => has(q, r.staff, r.role) && (!method || r.method === method));
+  const shown = (rows ?? []).filter((r) => has(q, r.staff, r.role) && (!f.method || r.method === f.method));
   return (
     <>
       {dates}
       <div className="flex flex-wrap gap-2">
         <SearchBox value={q} onChange={setQ} placeholder="Сотрудник" />
-        <Filters count={method ? 1 : 0} onReset={() => setMethod("")}>
-          <MethodFilter value={method} onChange={setMethod} />
+        <Filters count={f.method ? 1 : 0} value={f} initial={NO_SALARY} onApply={setF}>
+          {(f, set) => (
+            <>
+              <MethodFilter value={f.method} onChange={(method) => set({ method })} />
+            </>
+          )}
         </Filters>
       </div>
       <Totals items={[["Итого выплачено", total(shown)]]} />
@@ -536,7 +553,6 @@ function SalaryDrawer({ s, today, onClose }: { s: Salary | null; today: string; 
       title={s ? "Выплата" : "Новая выплата"}
       onClose={onClose}
       auto={auto}
-      filled={!s && f !== initial}
       footer={
         s ? undefined : (
           <Btn type="submit" form="salary" disabled={busy}>
@@ -560,7 +576,7 @@ function SalaryDrawer({ s, today, onClose }: { s: Salary | null; today: string; 
         <Field label="Сотрудник">
           <Select required value={f.staffId} onChange={(e) => set({ staffId: e.target.value as Id<"staff"> })}>
             <option value="" disabled>
-              Выберите сотрудника
+              Кому выплачиваем
             </option>
             {staff?.map((x) => (
               <option key={x._id} value={x._id}>
@@ -579,7 +595,7 @@ function SalaryDrawer({ s, today, onClose }: { s: Salary | null; today: string; 
         </div>
         <AmountAndMethod f={f} set={set} />
         <Field label="Комментарий">
-          <Area value={f.comment} onChange={(e) => set({ comment: e.target.value }, "pause")} />
+          <Area placeholder="Например, аванс или премия" value={f.comment} onChange={(e) => set({ comment: e.target.value }, "pause")} />
         </Field>
       </form>
     </Drawer>

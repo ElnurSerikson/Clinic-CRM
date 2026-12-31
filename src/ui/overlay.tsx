@@ -1,7 +1,7 @@
 import { X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { Autosave } from "../lib/autosave";
-import { Actions, IconBtn, cx } from "./ui";
+import { Actions, IconBtn } from "./ui";
 
 /**
  * Закрытый дровер React убирает сразу, поэтому уезжает вправо уже отцепленный от страницы элемент.
@@ -55,7 +55,7 @@ export function DrawerFrame({ label, onClose, children }: { label: string; onClo
         e.preventDefault();
         onClose();
       }}
-      onMouseDown={(e) => e.target === ref.current && !ref.current.querySelector("[data-filled]") && onClose()}
+      onMouseDown={(e) => e.target === ref.current && onClose()}
       className="drawer fixed top-3 right-3 bottom-3 left-auto m-0 h-auto max-h-none w-[min(500px,calc(100vw-24px))] max-w-none overflow-hidden rounded-[32px] bg-white text-tx shadow-win outline-none"
     >
       {children}
@@ -68,14 +68,13 @@ type DrawerProps = {
   sub?: ReactNode;
   onClose: () => void;
   auto?: Autosave;
-  filled?: boolean;
   footer?: ReactNode;
   children: ReactNode;
 };
 
 /**
  * Закрывается сразу, без вопросов: правки сохраняются сами (auto), их состояние видно в шапке.
- * filled — заполняется новая запись: случайное нажатие мимо дровера её не закроет.
+ * Нажатие мимо дровера — то же, что крестик, даже если новая запись уже заполняется.
  */
 export const Drawer = (p: DrawerProps) => (
   <DrawerFrame label={p.title} onClose={p.onClose}>
@@ -83,9 +82,9 @@ export const Drawer = (p: DrawerProps) => (
   </DrawerFrame>
 );
 
-export function DrawerBody({ title, sub, onClose, auto, filled, footer, children }: DrawerProps) {
+export function DrawerBody({ title, sub, onClose, auto, footer, children }: DrawerProps) {
   return (
-    <div data-filled={filled || undefined} className="flex h-full flex-col">
+    <div className="flex h-full flex-col">
       <header className="flex items-start gap-3 px-6 pt-5 pb-3">
         <div className="min-w-0 flex-1 pt-1.5">
           <h2 className="text-xl">{title}</h2>
@@ -158,58 +157,5 @@ export function Dialog({
         {footer && <Actions>{footer}</Actions>}
       </div>
     </dialog>
-  );
-}
-
-/** Панель фильтров или сортировки: всплывает у кнопки, на телефоне открывается дровером. */
-export function Popover({
-  open,
-  onClose,
-  title,
-  mobile,
-  footer,
-  children,
-}: {
-  open: boolean;
-  onClose: () => void;
-  title: string;
-  mobile: boolean;
-  footer?: ReactNode;
-  children: ReactNode;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open || mobile) return;
-    const down = (e: MouseEvent) => {
-      if (!ref.current?.parentElement?.contains(e.target as Node)) onClose();
-    };
-    const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    document.addEventListener("mousedown", down);
-    document.addEventListener("keydown", key);
-    return () => {
-      document.removeEventListener("mousedown", down);
-      document.removeEventListener("keydown", key);
-    };
-  });
-  if (!open) return null;
-  if (mobile)
-    return (
-      <Drawer title={title} onClose={onClose} footer={footer}>
-        {children}
-      </Drawer>
-    );
-  return (
-    <div
-      ref={ref}
-      role="dialog"
-      aria-label={title}
-      className={cx(
-        "absolute top-[calc(100%+8px)] right-0 z-30 grid max-h-[calc(100dvh-148px)] w-80 gap-3 overflow-y-auto rounded-card bg-white p-4 shadow-win",
-        "animate-[pop-in_.16s_var(--ease-kit)]",
-      )}
-    >
-      {children}
-      {footer && <Actions className="pt-1">{footer}</Actions>}
-    </div>
   );
 }

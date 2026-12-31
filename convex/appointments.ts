@@ -170,6 +170,7 @@ export const create = mutation({
       source: "staff",
     });
     await recomputePatient(ctx, args.patientId);
+    await unarchive(ctx, args.patientId);
     return id;
   },
 });
@@ -213,7 +214,10 @@ export const update = mutation({
       rendered: next.status === "visited" && next.rendered,
     });
     await recomputePatient(ctx, next.patientId);
-    if (patientChanged) await recomputePatient(ctx, prev.patientId);
+    if (patientChanged) {
+      await recomputePatient(ctx, prev.patientId);
+      await unarchive(ctx, next.patientId);
+    }
   },
 });
 
@@ -236,6 +240,7 @@ export const restore = mutation({
     await assertAvailable(ctx, await activeDoctor(ctx, a.doctorId), a.date, slotOf(a), id);
     await ctx.db.patch(id, { cancelledAt: undefined });
     await recomputePatient(ctx, a.patientId);
+    await unarchive(ctx, a.patientId);
   },
 });
 
@@ -269,6 +274,11 @@ export const pay = mutation({
     await recomputePatient(ctx, a.patientId);
   },
 });
+
+/** Пациента снова записали — значит, он вернулся из архива. */
+async function unarchive(ctx: MutationCtx, id: Id<"patients">) {
+  if ((await ctx.db.get(id))?.archivedAt !== undefined) await ctx.db.patch(id, { archivedAt: undefined });
+}
 
 async function live(ctx: MutationCtx, id: Id<"appointments">) {
   const a = await must(ctx.db.get(id), "Запись не найдена");

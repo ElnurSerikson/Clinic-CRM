@@ -11,7 +11,7 @@ import {
   phoneDigits,
 } from "./lib/model";
 import { plain } from "./lib/text";
-import { isDate } from "./lib/schedule";
+import { clinicNow, isDate } from "./lib/schedule";
 import { person } from "./schema";
 
 /** Реестр целиком с производными показателями: поиск и фильтры мгновенно работают на клиенте. */
@@ -43,6 +43,7 @@ export const list = query({
       ...p.stats,
       nextVisit: next.get(p._id),
       today: todayIds.has(p._id),
+      archived: p.archivedAt !== undefined,
     }));
   },
 });
@@ -58,6 +59,7 @@ export const search = query({
     const tail = digits.replace(/^8(?=\d)/, "7");
     const all = await ctx.db.query("patients").collect();
     return all
+      .filter((p) => p.archivedAt === undefined)
       .filter((p) =>
         isNumber
           ? p.phoneDigits.includes(digits) || p.phoneDigits.includes(tail) || p.iin?.includes(digits)
@@ -76,6 +78,7 @@ const brief = (p: any) => ({
   phone: p.phone as string | undefined,
   iin: p.iin as string | undefined,
   visits: p.stats.visits as number,
+  archived: p.archivedAt !== undefined,
 });
 
 export const getBrief = query({
@@ -128,6 +131,36 @@ export const update = mutation({
       if (same.some((s) => s._id !== id)) fail("Пациент с таким ИИН уже есть в реестре");
     }
     await ctx.db.patch(id, { ...p, sex: p.sex, phoneDigits: phoneDigits(p.phone) });
+  },
+});
+
+/**
+ * Убрать в архив или вернуть, сразу нескольких. Удаления нет: на пациенте держатся записи и платежи.
+ * Кого ещё ждут на приём, в архив не убираем и сообщаем, кто остался.
+ */
+export const setArchived = mutation({
+  args: { ids: v.array(v.id("patients")), archived: v.boolean() },
+  handler: async (ctx, { ids, archived }) => {
+    const { date } = clinicNow(Date.now());
+    const done: Id<"patients">[] = [];
+    const waiting: string[] = [];
+    for (const id of new Set(ids)) {
+      const p = await ctx.db.get(id);
+      if (!p || (p.archivedAt !== undefined) === archived) continue;
+      if (archived) {
+        const next = await ctx.db
+          .query("appointments")
+          .withIndex("by_patient", (q) => q.eq("patientId", id).gte("date", date))
+          .collect();
+        if (next.some((a) => a.status === "booked" && !a.cancelledAt)) {
+          waiting.push(fullName(p));
+          continue;
+        }
+      }
+      await ctx.db.patch(id, { archivedAt: archived ? Date.now() : undefined });
+      done.push(id);
+    }
+    return { done, waiting };
   },
 });
 

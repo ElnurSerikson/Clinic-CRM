@@ -337,7 +337,6 @@ function ExceptionForm({ d, today, onClose }: { d: D; today: string; onClose: ()
     <Drawer
       title="Исключение из графика"
       onClose={onClose}
-      filled={f !== initial}
       footer={
         <Btn type="submit" form="exception" disabled={busy}>
           Добавить
@@ -374,7 +373,7 @@ function ExceptionForm({ d, today, onClose }: { d: D; today: string; onClose: ()
           </div>
         )}
         <Field label="Комментарий">
-          <Input value={f.note} onChange={(e) => set({ note: e.target.value })} />
+          <Input placeholder="Например, конференция или обучение" value={f.note} onChange={(e) => set({ note: e.target.value })} />
         </Field>
       </form>
       {list.length > 0 && <Conflicts list={list} busy={busy} onClose={() => setList([])} onConfirm={() => submit(true)} />}
@@ -412,7 +411,7 @@ function Services({ d }: { d: D }) {
         <Drawer title="Услуги врача" onClose={() => manage(false)}>
           <div className="[&_.max-h-56]:max-h-none">
             <Picker
-              placeholder="Найти услугу"
+              placeholder="Начните вводить название"
               items={all.map((s) => ({ id: s._id, label: s.name, note: s.active ? money(s.price) : "Неактивна" }))}
               selected={d.serviceIds}
               onToggle={(serviceId, on) => run(() => setLink({ doctorId: d._id, serviceId, on }))}

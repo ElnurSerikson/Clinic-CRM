@@ -25,6 +25,11 @@ export const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 export const time = (m: number) =>
   `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+/** Время новой записи на сегодня: ближайшие полчаса, а рано утром и поздно вечером — обычные 09:00. */
+export const soonest = (minute: number) => {
+  const next = Math.ceil(minute / 30) * 30;
+  return next > 540 && next < 1200 ? next : undefined;
+};
 export const parseTime = (s: string) => {
   const [h, m] = s.split(":").map(Number);
   return h * 60 + m;

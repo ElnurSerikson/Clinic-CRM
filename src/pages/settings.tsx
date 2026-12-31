@@ -112,7 +112,6 @@ function Invite({ list, onClose }: { list: Member[]; onClose: () => void }) {
       title="Пригласить"
       sub="Вы получите ссылку, которую можно отправить в любом мессенджере"
       onClose={onClose}
-      filled={!!(f.lastName || f.firstName || f.middleName || f.role || f.email)}
       footer={
         <Btn type="submit" form="invite" disabled={busy}>
           Создать приглашение
@@ -137,21 +136,21 @@ function Invite({ list, onClose }: { list: Member[]; onClose: () => void }) {
       >
         <Segmented label="Кого пригласить" options={KIND} value={f.kind} onChange={(kind) => setF({ ...f, kind, role: "" })} />
         <Field label="Фамилия">
-          <Input required autoComplete="off" {...bind("lastName")} />
+          <Input required autoComplete="off" placeholder="Например, Ахметова" {...bind("lastName")} />
         </Field>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Имя">
-            <Input required autoComplete="off" {...bind("firstName")} />
+            <Input required autoComplete="off" placeholder="Например, Айгерим" {...bind("firstName")} />
           </Field>
           <Field label="Отчество (при наличии)">
-            <Input autoComplete="off" {...bind("middleName")} />
+            <Input autoComplete="off" placeholder="Например, Сериковна" {...bind("middleName")} />
           </Field>
         </div>
         <Field label={doctor ? "Специализация" : "Должность"}>
           <Input required autoComplete="off" placeholder={doctor ? "Например, терапевт" : "Например, администратор"} {...bind("role")} />
         </Field>
-        <Field label="Электронная почта">
-          <Input type="email" autoComplete="off" placeholder="Необязательно" {...bind("email")} />
+        <Field label="Электронная почта (необязательно)">
+          <Input type="email" autoComplete="off" placeholder="name@mail.kz" {...bind("email")} />
         </Field>
         {doctor && <Note>Врач сразу появится в расписании с графиком пн–пт, 09:00–18:00. График и услуги можно изменить в его карточке.</Note>}
       </form>
@@ -183,13 +182,13 @@ function Edit({ s, onClose }: { s: Member; onClose: () => void }) {
   return (
     <Drawer title="Сотрудник" onClose={onClose} auto={auto}>
       <Field label="Фамилия и имя">
-        <Input value={f.name} onChange={(e) => set({ name: e.target.value }, "pause")} />
+        <Input placeholder="Например, Ахметова Айгерим" value={f.name} onChange={(e) => set({ name: e.target.value }, "pause")} />
       </Field>
       <Field label="Должность">
-        <Input value={f.role} onChange={(e) => set({ role: e.target.value }, "pause")} />
+        <Input placeholder="Например, администратор" value={f.role} onChange={(e) => set({ role: e.target.value }, "pause")} />
       </Field>
-      <Field label="Электронная почта">
-        <Input type="email" placeholder="Необязательно" value={f.email} onChange={(e) => set({ email: e.target.value }, "pause")} />
+      <Field label="Электронная почта (необязательно)">
+        <Input type="email" placeholder="name@mail.kz" value={f.email} onChange={(e) => set({ email: e.target.value }, "pause")} />
       </Field>
       <Share s={s} />
     </Drawer>

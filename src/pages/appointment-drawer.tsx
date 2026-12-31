@@ -19,7 +19,7 @@ type Rec = NonNullable<FunctionReturnType<typeof api.appointments.get>>;
 type Doctors = FunctionReturnType<typeof api.appointments.options>;
 export type Target =
   | { id: Id<"appointments"> }
-  | { date: string; start?: number; doctorId?: Id<"doctors"> };
+  | { date: string; start?: number; doctorId?: Id<"doctors">; patientId?: Id<"patients"> };
 
 /**
  * Универсальный дровер: создание, просмотр и редактирование записи.
@@ -95,7 +95,7 @@ function Form({ rec, target, doctors, onClose }: { rec: Rec | null; target: Targ
           duration: 30,
           doctorId: ("doctorId" in target && target.doctorId) || "",
           visitType: "primary",
-          patientId: null,
+          patientId: ("patientId" in target && target.patientId) || null,
           serviceId: "",
           price: null,
           comment: "",
@@ -149,7 +149,6 @@ function Form({ rec, target, doctors, onClose }: { rec: Rec | null; target: Targ
       title={rec ? "Запись" : "Новая запись"}
       onClose={onClose}
       auto={auto}
-      filled={!rec && d !== initial}
       footer={
         !rec ? (
           <Btn
@@ -213,7 +212,7 @@ function Form({ rec, target, doctors, onClose }: { rec: Rec | null; target: Targ
             }}
           >
             <option value="" disabled>
-              Выберите врача
+              Кто ведёт приём
             </option>
             {rec && !doctors.some((x) => x._id === rec.doctorId) && <option value={rec.doctorId}>{rec.doctorName} (неактивен)</option>}
             {doctors.map((x) => (
@@ -243,7 +242,7 @@ function Form({ rec, target, doctors, onClose }: { rec: Rec | null; target: Targ
             }}
           >
             <option value="" disabled>
-              {!d.doctorId ? "Сначала выберите врача" : !services.length && !showOldService ? "Врачу не назначены услуги" : "Выберите услугу"}
+              {!d.doctorId ? "Сначала выберите врача" : !services.length && !showOldService ? "Врачу не назначены услуги" : "Из списка услуг врача"}
             </option>
             {showOldService && <option value={rec.serviceId}>{rec.serviceName}</option>}
             {services.map((s) => (
@@ -254,7 +253,7 @@ function Form({ rec, target, doctors, onClose }: { rec: Rec | null; target: Targ
           </Select>
         </Field>
         <Field label="Стоимость услуги" hint="Только для этого визита. Цена в каталоге не изменится">
-          <MoneyInput form="appointment" required value={d.price} onChange={(price) => set({ price }, "blur")} />
+          <MoneyInput form="appointment" required placeholder="Подставится из услуги" value={d.price} onChange={(price) => set({ price }, "blur")} />
         </Field>
         <div className="grid gap-1.5">
           <span className="text-[13px] text-tx2">Статус визита</span>
@@ -279,7 +278,7 @@ function Form({ rec, target, doctors, onClose }: { rec: Rec | null; target: Targ
           </>
         )}
         <Field label="Комментарий">
-          <Area value={d.comment} placeholder="Необязательно" onChange={(e) => set({ comment: e.target.value }, "pause")} />
+          <Area value={d.comment} placeholder="Например, перезвонить за час до приёма" onChange={(e) => set({ comment: e.target.value }, "pause")} />
         </Field>
         <p className="text-[13px] text-mut">
           Источник записи: {rec?.source === "site" ? "сайт" : "сотрудник клиники"}
@@ -339,7 +338,7 @@ export function PayForm({ id, left, before }: { id: Id<"appointments">; left: nu
   return (
     <div className="grid gap-3">
       <Field label="Сумма оплаты" hint={tooMuch ? `Больше остатка: ${money(left)}` : undefined}>
-        <MoneyInput value={amount} onChange={setAmount} aria-invalid={tooMuch} />
+        <MoneyInput placeholder="Вся сумма или часть" value={amount} onChange={setAmount} aria-invalid={tooMuch} />
       </Field>
       <Segmented label="Способ оплаты" options={METHOD} value={method} onChange={setMethod} />
       <Actions>

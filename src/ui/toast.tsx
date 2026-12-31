@@ -26,7 +26,7 @@ export function Toaster() {
       ref={ref}
       popover="manual"
       role={t?.kind === "bad" ? "alert" : "status"}
-      className="fixed inset-auto bottom-7 left-1/2 m-0 max-w-[calc(100vw-32px)] -translate-x-1/2 rounded-full bg-navy px-5 py-3 text-white shadow-win"
+      className="fixed inset-auto bottom-7 left-1/2 [body:has([data-bulk])_&]:bottom-24 max-md:[body:has([data-bulk])_&]:bottom-36 m-0 w-max max-w-[min(560px,calc(100vw-32px))] -translate-x-1/2 rounded-[26px] bg-navy px-5 py-3 text-white shadow-win"
     >
       <span className="flex items-center gap-3">
         <Icon className={`size-5 flex-none ${t?.kind === "bad" ? "text-[#f59d9f]" : "text-navy-3"}`} />

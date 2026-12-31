@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { CalendarDays, ChartColumn, FileHeart, Paperclip, Pencil, Plus, WalletCards } from "lucide-react";
+import { ArchiveRestore, CalendarDays, ChartColumn, FileHeart, Paperclip, Pencil, Plus, WalletCards } from "lucide-react";
 import { useState } from "react";
 import { useParams, useSearchParams } from "react-router";
 import { api } from "../../convex/_generated/api";
@@ -14,7 +14,7 @@ import { DateInput } from "../ui/date-picker";
 import { Drawer } from "../ui/overlay";
 import { PageHead } from "../ui/toolbar";
 import { Options, Select } from "../ui/select";
-import { Area, Avatar, Btn, Card, Cell, Empty, Field, Info, Input, Kpi, Loading, Row, Table, Tabs, Tag, VisitTag } from "../ui/ui";
+import { Area, Avatar, Btn, Card, Cell, Empty, Field, Info, Input, Kpi, Loading, Note, Row, Table, Tabs, Tag, VisitTag } from "../ui/ui";
 import { AppointmentDrawer, PayForm } from "./appointment-drawer";
 import { checkPerson, fromForm, PersonFields, toForm } from "./person-fields";
 
@@ -39,6 +39,7 @@ export function PatientPage() {
   const tab: Tab = raw in TABS ? (raw as Tab) : "card";
   const [editing, edit] = useState(false);
   const setPhoto = useMutation(api.patients.setPhoto);
+  const setArchived = useMutation(api.patients.setArchived);
   const upload = useUpload();
   const { run } = useAction();
   const narrow = !useMedia("(min-width: 768px)");
@@ -67,6 +68,16 @@ export function PatientPage() {
           Изменить
         </Btn>
       </PageHead>
+      {p.archivedAt !== undefined && (
+        <Note>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <span className="min-w-0 flex-1">Карточка в архиве</span>
+            <Btn sm variant="white" icon={ArchiveRestore} onClick={() => run(() => setArchived({ ids: [p._id], archived: false }), "Пациент возвращён из архива")}>
+              Вернуть
+            </Btn>
+          </div>
+        </Note>
+      )}
       <Card>
         <div className="flex flex-wrap items-start gap-5">
           <Avatar
@@ -114,8 +125,10 @@ function Edit({ p, onClose }: { p: Doc<"patients">; onClose: () => void }) {
   const update = useMutation(api.patients.update);
   const auto = useAutosave(toForm(p), (f) => update({ id: p._id, ...fromForm(f) }), (f) => checkPerson(f, true));
   return (
-    <Drawer title="Анкета пациента" onClose={onClose} auto={auto}>
-      <PersonFields value={auto.draft} onChange={(f) => auto.set(f, "pause")} phoneRequired email />
+    <Drawer title="Пациент" onClose={onClose} auto={auto}>
+      <div className="grid gap-3">
+        <PersonFields value={auto.draft} onChange={(f) => auto.set(f, "pause")} phoneRequired email />
+      </div>
     </Drawer>
   );
 }
@@ -124,6 +137,23 @@ function Edit({ p, onClose }: { p: Doc<"patients">; onClose: () => void }) {
 
 const HEALTH = { allergies: "Аллергии", chronic: "Хронические заболевания", contraindications: "Противопоказания" } as const;
 const PRESCRIPTION = { drug: "Препарат", procedure: "Процедура", advice: "Рекомендация" };
+/** Подсказки внутри полей. У назначений и документов зависят от выбранного вида. */
+const HEALTH_HINT = {
+  allergies: "На что и какая реакция. Например, пенициллин: сыпь",
+  chronic: "Например, гипертония с 2015 года",
+  contraindications: "Какие препараты и процедуры нельзя",
+};
+const PRESCRIPTION_HINT = {
+  drug: ["Например, амоксициллин 500 мг", "Например, по 1 таблетке 3 раза в день, 7 дней"],
+  procedure: ["Например, физиотерапия, 10 сеансов", "Например, через день, в первой половине дня"],
+  advice: ["Например, дневник давления", "Например, утром и вечером записывать показания"],
+};
+const DOCUMENT_HINT = {
+  analysis: "Например, общий анализ крови",
+  exam: "Например, УЗИ почек",
+  image: "Например, рентген кисти",
+  other: "Например, выписка из стационара",
+};
 const DOCUMENT = { analysis: "Анализ", exam: "Обследование", image: "Снимок", other: "Другое" };
 
 function MedCard({ p, today }: { p: Doc<"patients">; today: string }) {
@@ -216,10 +246,10 @@ function MedCard({ p, today }: { p: Doc<"patients">; today: string }) {
 }
 
 /** Общая обёртка форм, которые добавляют запись в медкарту. */
-function FormDrawer({ title, filled, onSubmit, onClose, children }: { title: string; filled: boolean; onSubmit: () => Promise<unknown>; onClose: () => void; children: React.ReactNode }) {
+function FormDrawer({ title, onSubmit, onClose, children }: { title: string; onSubmit: () => Promise<unknown>; onClose: () => void; children: React.ReactNode }) {
   const { busy, run } = useAction();
   return (
-    <Drawer title={title} filled={filled} onClose={onClose} footer={<Btn type="submit" form="med" disabled={busy}>Добавить</Btn>}>
+    <Drawer title={title} onClose={onClose} footer={<Btn type="submit" form="med" disabled={busy}>Добавить</Btn>}>
       <form
         id="med"
         className="grid gap-4"
@@ -241,7 +271,7 @@ function HealthForm({ p, onClose }: { p: Doc<"patients">; onClose: () => void })
     <Drawer title="Особенности здоровья" onClose={onClose} auto={auto}>
       {(Object.keys(HEALTH) as (keyof typeof HEALTH)[]).map((k) => (
         <Field key={k} label={HEALTH[k]}>
-          <Area value={auto.draft[k]} onChange={(e) => auto.set({ [k]: e.target.value }, "pause")} />
+          <Area placeholder={HEALTH_HINT[k]} value={auto.draft[k]} onChange={(e) => auto.set({ [k]: e.target.value }, "pause")} />
         </Field>
       ))}
     </Drawer>
@@ -251,7 +281,7 @@ function HealthForm({ p, onClose }: { p: Doc<"patients">; onClose: () => void })
 function DoctorAndDate({ value, onChange }: { value: { doctorId: string; date: string }; onChange: (v: { doctorId?: string; date?: string }) => void }) {
   const doctors = useQuery(api.services.doctorOptions);
   return (
-    <div className="grid grid-cols-[1.5fr_1fr] gap-3">
+    <div className="grid gap-3 sm:grid-cols-[1.5fr_1fr]">
       <Field label="Врач">
         <Select value={value.doctorId} onChange={(e) => onChange({ doctorId: e.target.value })}>
           <option value="">Не указан</option>
@@ -275,16 +305,16 @@ function NoteForm({ id, today, onClose }: { id: Id<"patients">; today: string; o
   const [f, set] = useState(initial);
   const add = useMutation(api.patients.addNote);
   return (
-    <FormDrawer title="Запись в медкарту" filled={f !== initial} onClose={onClose} onSubmit={() => add({ ...f, doctorId: optDoctor(f.doctorId), patientId: id })}>
+    <FormDrawer title="Запись в медкарту" onClose={onClose} onSubmit={() => add({ ...f, doctorId: optDoctor(f.doctorId), patientId: id })}>
       <DoctorAndDate value={f} onChange={(v) => set({ ...f, ...v })} />
       <Field label="Жалобы">
-        <Area value={f.complaints} onChange={(e) => set({ ...f, complaints: e.target.value })} />
+        <Area placeholder="Что беспокоит и как давно" value={f.complaints} onChange={(e) => set({ ...f, complaints: e.target.value })} />
       </Field>
       <Field label="Диагноз">
-        <Input value={f.diagnosis} onChange={(e) => set({ ...f, diagnosis: e.target.value })} />
+        <Input placeholder="Например, J06.9, ОРВИ" value={f.diagnosis} onChange={(e) => set({ ...f, diagnosis: e.target.value })} />
       </Field>
       <Field label="Заключение врача">
-        <Area rows={5} value={f.conclusion} onChange={(e) => set({ ...f, conclusion: e.target.value })} />
+        <Area rows={5} placeholder="Результаты осмотра и рекомендации" value={f.conclusion} onChange={(e) => set({ ...f, conclusion: e.target.value })} />
       </Field>
     </FormDrawer>
   );
@@ -295,7 +325,7 @@ function PrescriptionForm({ id, today, onClose }: { id: Id<"patients">; today: s
   const [f, set] = useState(initial);
   const add = useMutation(api.patients.addPrescription);
   return (
-    <FormDrawer title="Новое назначение" filled={f !== initial} onClose={onClose} onSubmit={() => add({ ...f, doctorId: optDoctor(f.doctorId), patientId: id })}>
+    <FormDrawer title="Новое назначение" onClose={onClose} onSubmit={() => add({ ...f, doctorId: optDoctor(f.doctorId), patientId: id })}>
       <DoctorAndDate value={f} onChange={(v) => set({ ...f, ...v })} />
       <Field label="Вид">
         <Select value={f.kind} onChange={(e) => set({ ...f, kind: e.target.value as typeof f.kind })}>
@@ -303,10 +333,10 @@ function PrescriptionForm({ id, today, onClose }: { id: Id<"patients">; today: s
         </Select>
       </Field>
       <Field label="Назначение">
-        <Input required value={f.title} onChange={(e) => set({ ...f, title: e.target.value })} />
+        <Input required placeholder={PRESCRIPTION_HINT[f.kind][0]} value={f.title} onChange={(e) => set({ ...f, title: e.target.value })} />
       </Field>
       <Field label="Как применять">
-        <Area value={f.details} onChange={(e) => set({ ...f, details: e.target.value })} />
+        <Area placeholder={PRESCRIPTION_HINT[f.kind][1]} value={f.details} onChange={(e) => set({ ...f, details: e.target.value })} />
       </Field>
     </FormDrawer>
   );
@@ -321,7 +351,6 @@ function DocumentForm({ id, onClose }: { id: Id<"patients">; onClose: () => void
   return (
     <FormDrawer
       title="Новый документ"
-      filled={!!file || !!name}
       onClose={onClose}
       onSubmit={async () => add({ patientId: id, name, kind, storageId: await upload(file!) })}
     >
@@ -338,7 +367,7 @@ function DocumentForm({ id, onClose }: { id: Id<"patients">; onClose: () => void
         />
       </Field>
       <Field label="Название">
-        <Input required value={name} onChange={(e) => setName(e.target.value)} />
+        <Input required placeholder={DOCUMENT_HINT[kind]} value={name} onChange={(e) => setName(e.target.value)} />
       </Field>
       <Field label="Вид">
         <Select value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
