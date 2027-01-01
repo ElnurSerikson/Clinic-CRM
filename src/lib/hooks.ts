@@ -21,6 +21,11 @@ export function useNow(step = 1) {
   return { date, minute: Number(minute) };
 }
 
+/** Карточка слева, вкладки справа. То же условие, что у варианта side в index.css. */
+export const SIDE = "(min-width: 768px) and (min-height: 600px), (min-width: 1280px)";
+/** Строкам визитов, платежей и пациентов хватает места на таблицу. Уже — карточки, как на телефоне. */
+export const ROWS = "(min-width: 1024px)";
+
 export function useMedia(q: string) {
   return useSyncExternalStore(
     (cb) => {

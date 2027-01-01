@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import type { Autosave } from "../lib/autosave";
-import { useMedia } from "../lib/hooks";
+import { SIDE, useMedia } from "../lib/hooks";
 import { SaveError, SaveStatus } from "../ui/save-status";
 import { cx } from "../ui/ui";
 
@@ -11,9 +11,9 @@ type Section = {
 };
 
 /**
- * Карточка пациента и врача. На компьютере это одна колонка слева высотой с сайд-бар: фото, под ним все поля по одному,
+ * Карточка пациента и врача. На компьютере и планшете это одна колонка слева высотой с сайд-бар: фото, под ним все поля по одному,
  * секции разделены линией. Лишнюю высоту забирает круг фото, от 80px до ширины полей; дальше пусто под последним полем.
- * Если экран низкий, карточка прокручивается сама. На телефоне и планшете карточка такая же, только
+ * Если экран низкий, карточка прокручивается сама. На телефоне карточка такая же, только
  * по высоте содержимого; где хватает ширины, фото стоит слева, а поля идут в два столбца.
  * Режима просмотра нет: поля открыты всегда, правка сохраняется сама.
  */
@@ -30,12 +30,12 @@ export function PersonCard({
 }) {
   // Сохранение на всех одно, а статус и ошибку показываем в той секции, где правят.
   const [at, setAt] = useState(0);
-  const wide = useMedia("(min-width: 1280px)");
+  const wide = useMedia(SIDE);
   return (
-    <div className="no-bar @container relative rounded-card bg-white p-5 xl:flex xl:w-[320px] xl:flex-none xl:flex-col xl:gap-4 xl:overflow-y-auto" onBlur={auto.flush}>
+    <div className="no-bar @container relative rounded-card bg-white p-5 side:flex side:w-[240px] side:xl:w-[320px] side:flex-none side:flex-col side:gap-4 side:overflow-y-auto" onBlur={auto.flush}>
       {/* ФИО уже стоит в полях, отдельный заголовок нужен только экранному диктору. */}
       <h1 className="sr-only">{name}</h1>
-      {wide && <div className="@container-size max-h-[280px] flex-[1_0_80px]">{photo}</div>}
+      {wide && <div className="@container-size max-h-[200px] xl:max-h-[280px] flex-[1_0_80px]">{photo}</div>}
       <div className="flex flex-none flex-col gap-4">
         {sections.map(({ label, fields }, i) => (
           <div key={label} role="group" aria-label={label} className={cx("relative grid min-w-0", i > 0 && "border-t border-line pt-4")} onFocus={() => setAt(i)}>

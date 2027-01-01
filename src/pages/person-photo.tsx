@@ -8,8 +8,8 @@ import { PhotoCropDialog } from "../ui/photo-crop";
 import { toast } from "../ui/toast";
 import { Avatar, cx } from "../ui/ui";
 
-/** На компьютере круг занимает всё место, которое ему оставила карточка (cqmin), а значки держатся на его краю. */
-const SIZE = "xl:size-[100cqmin] xl:text-[20cqmin] size-[120px] text-[26px] @min-[740px]:size-[156px] @min-[740px]:text-[32px]";
+/** На компьютере и планшете круг занимает всё место, которое ему оставила карточка (cqmin), а значки держатся на его краю. */
+const SIZE = "side:size-[100cqmin] side:text-[20cqmin] size-[120px] text-[26px] @min-[740px]:size-[156px] @min-[740px]:text-[32px]";
 const BADGE =
   "absolute bottom-[calc(14.6%-16px)] grid size-8 cursor-pointer place-items-center rounded-full transition @min-[740px]:size-9 " +
   "focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-navy";
@@ -82,7 +82,7 @@ export function PersonPhoto({
   const face = <Avatar name={name} src={src} size={SIZE} />;
   const label = src ? "Заменить фото" : "Загрузить фото";
   return (
-    <div className={cx("relative xl:mx-auto xl:size-[100cqmin]", busy && "pointer-events-none")} aria-busy={busy}>
+    <div className={cx("relative side:mx-auto side:size-[100cqmin]", busy && "pointer-events-none")} aria-busy={busy}>
       {src && source ? (
         <button
           type="button"

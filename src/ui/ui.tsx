@@ -202,7 +202,7 @@ export function Tabs<K extends string>({
 }) {
   const keys = Object.keys(tabs) as K[];
   return (
-    <div role="tablist" className={cx("grid w-full flex-none gap-2", keys.length > 3 ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3")}>
+    <div role="tablist" className={cx("grid w-full flex-none gap-2", keys.length > 3 ? "grid-cols-2 @min-[560px]:grid-cols-4" : "grid-cols-3")}>
       {keys.map((k) => {
         const { label, icon: Icon } = tabs[k];
         return (
@@ -369,6 +369,27 @@ export const Cell = ({ right, className, children }: { right?: boolean; classNam
   >
     {children}
   </td>
+);
+
+/** Строка таблицы на телефоне и узком планшете. Текст одного размера и жирности, второстепенное отличается только цветом. */
+export const Line = ({ title, action, note, tag, right, onClick }: { title: string; action?: string; note: string; tag?: ReactNode; right: ReactNode; onClick?: () => void }) => (
+  <li onClick={onClick} className={cx("rounded-in bg-soft px-3.5 py-2.5", onClick && "cursor-pointer transition hover:bg-navy-t")}>
+    {onClick ? (
+      <button type="button" className="flex w-full gap-3 text-left">
+        <span className="min-w-0 flex-1 truncate">{title}</span>
+        {action && <span className="underline underline-offset-4">{action}</span>}
+      </button>
+    ) : (
+      <p className="truncate">{title}</p>
+    )}
+    <div className="num flex min-h-6 items-center justify-between gap-3 whitespace-nowrap">
+      <span className="flex min-w-0 items-center gap-2">
+        <span className="truncate text-mut">{note}</span>
+        {tag}
+      </span>
+      {right}
+    </div>
+  </li>
 );
 
 export const Info = ({ label, children }: { label: string; children: ReactNode }) => (

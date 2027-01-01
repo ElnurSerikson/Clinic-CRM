@@ -9,7 +9,7 @@ import type { Id } from "../../convex/_generated/dataModel";
 import type { WorkDay } from "../../convex/lib/schedule";
 import { dateShort, duration, EXCEPTION, money, month, monthYear, phone, plural, time, VISIT_TYPE } from "../lib/format";
 import { useAutosave, type Autosave } from "../lib/autosave";
-import { useAction, useLast, useNow } from "../lib/hooks";
+import { ROWS, useAction, useLast, useMedia, useNow } from "../lib/hooks";
 import { Columns, Ranks } from "../ui/chart";
 import { DateInput } from "../ui/date-picker";
 import { ExportBtn, stamp } from "../ui/export-btn";
@@ -19,7 +19,7 @@ import { SaveError, SaveStatus } from "../ui/save-status";
 import { PageHead } from "../ui/toolbar";
 import { Options, Select } from "../ui/select";
 import { TimeInput } from "../ui/time-picker";
-import { Btn, Card, Cell, Empty, Field, IconBtn, Input, Kpi, Loading, Note, Row, Segmented, Table, Tabs } from "../ui/ui";
+import { Btn, Card, Cell, Empty, Field, IconBtn, Input, Kpi, Line, Loading, Note, Row, Segmented, Table, Tabs, cx } from "../ui/ui";
 import { BookingsDialog, type Booking } from "./bookings-dialog";
 import { checkDoctor, DoctorFields, fromDoctor, toDoctor, type DoctorDraft } from "./doctor-fields";
 import { fullName } from "../../convex/lib/model";
@@ -210,7 +210,7 @@ function WorkHours({ d, today }: { d: D; today: string }) {
   const { busy, run } = useAction();
   return (
     <>
-      <div className="grid items-start gap-4 xl:@min-[980px]:grid-cols-[minmax(0,1fr)_300px]">
+      <div className="grid items-start gap-4 @min-[980px]:grid-cols-[minmax(0,1fr)_300px]">
         <WeekCard d={d} />
         <Card title="Исключения" action={<Btn sm icon={Plus} onClick={() => setAdding(true)}>Добавить</Btn>}>
           {d.exceptions.length ? (
@@ -262,6 +262,9 @@ function Hours({ label, start, end, onChange }: { label: string; start: number; 
   );
 }
 
+/** Перерыв ушёл на вторую строку: его часы стоят ровно под рабочими. На телефоне для этого нет места. */
+const UNDER = "@min-[540px]:@max-[680px]:mr-0 @min-[540px]:@max-[680px]:w-[140px]";
+
 function WeekCard({ d }: { d: D }) {
   const [list, setList] = useState<Booking[]>([]);
   const force = useRef(false);
@@ -311,10 +314,10 @@ function WeekCard({ d }: { d: D }) {
               {w ? (
                 <>
                   <Hours label={name} start={w.start} end={w.end} onChange={(p) => patch(day, p, "pause")} />
-                  <div className="grid gap-1.5 max-sm:w-full">
+                  <div className="grid gap-1.5 @max-[680px]:w-full">
                     {w.breaks.map((b, n) => (
                       <div key={n} className="flex items-center gap-1.5">
-                        <span className="mr-auto pr-1 text-[13px] text-mut">Перерыв</span>
+                        <span className={cx("mr-auto pr-1 text-[13px] text-mut", UNDER)}>Перерыв</span>
                         <Hours
                           label={`${name}, перерыв`}
                           start={b.start}
@@ -327,7 +330,7 @@ function WeekCard({ d }: { d: D }) {
                     ))}
                     {!w.breaks.length && (
                       <div className="flex items-center gap-1.5">
-                        <span className="text-[13px] text-mut max-sm:mr-auto">Без перерыва</span>
+                        <span className={cx("text-[13px] text-mut @max-[680px]:mr-auto", UNDER)}>Без перерыва</span>
                         {addBreak}
                       </div>
                     )}
@@ -455,6 +458,7 @@ function Services({ d }: { d: D }) {
 function Patients({ d }: { d: D }) {
   const data = useQuery(api.doctors.patients, { id: d._id });
   const navigate = useNavigate();
+  const cards = !useMedia(ROWS);
   if (!data) return <Loading />;
   const open = (id: Id<"patients">) => () => navigate(`/patients/${id}`);
   return (
@@ -469,8 +473,16 @@ function Patients({ d }: { d: D }) {
           />
         }
       >
-        {data.patients.length ? (
-          <Table head={["ФИО", "Телефон", ["Визиты", "right"], "Последний"]} min={560}>
+        {!data.patients.length ? (
+          <Empty title="Пациентов нет" />
+        ) : cards ? (
+          <ul className="grid grid-cols-1 gap-2">
+            {data.patients.map((p) => (
+              <Line key={p._id} title={p.name} note={phone(p.phone)} right={plural(p.visits, "визит", "визита", "визитов")} onClick={open(p._id)} />
+            ))}
+          </ul>
+        ) : (
+          <Table head={["ФИО", "Телефон", ["Визиты", "right"], "Последний"]} min={0} tight>
             {data.patients.map((p) => (
               <Row key={p._id} onClick={open(p._id)}>
                 <Cell>
@@ -484,8 +496,6 @@ function Patients({ d }: { d: D }) {
               </Row>
             ))}
           </Table>
-        ) : (
-          <Empty title="Пациентов нет" />
         )}
       </Card>
       <Card
@@ -498,8 +508,16 @@ function Patients({ d }: { d: D }) {
           />
         }
       >
-        {data.visits.length ? (
-          <Table head={["Дата", "Пациент", "Услуга", "Тип визита"]} min={620}>
+        {!data.visits.length ? (
+          <Empty title="Визитов нет" />
+        ) : cards ? (
+          <ul className="grid grid-cols-1 gap-2">
+            {data.visits.map((v) => (
+              <Line key={v._id} title={v.patient} note={v.service} right={dateShort(v.date)} onClick={open(v.patientId)} />
+            ))}
+          </ul>
+        ) : (
+          <Table head={["Дата", "Пациент", "Услуга", "Тип визита"]} min={0} tight>
             {data.visits.map((v) => (
               <Row key={v._id} onClick={open(v.patientId)}>
                 <Cell className="num whitespace-nowrap">
@@ -515,8 +533,6 @@ function Patients({ d }: { d: D }) {
               </Row>
             ))}
           </Table>
-        ) : (
-          <Empty title="Визитов нет" />
         )}
       </Card>
     </div>
@@ -542,13 +558,13 @@ function Analytics({ d, today }: { d: D; today: string }) {
       <div className="self-start justify-self-start rounded-full bg-white">
         <Segmented label="Период" options={{ "3": "3 месяца", "6": "6 месяцев", "12": "Год" }} value={months} onChange={setMonths} />
       </div>
-      <div className="grid gap-4 sm:grid-cols-2 xl:@min-[760px]:grid-cols-4">
+      <div className="grid gap-4 @min-[360px]:grid-cols-2 @min-[760px]:grid-cols-4">
         <Kpi label="Пациенты">{data.patients}</Kpi>
         <Kpi label="Приёмы">{data.visits}</Kpi>
         <Kpi label="Выручка">{money(data.revenue)}</Kpi>
         <Kpi label="Средний чек">{money(data.averageCheck)}</Kpi>
       </div>
-      <div className="grid gap-4 xl:@min-[700px]:grid-cols-2">
+      <div className="grid gap-4 @min-[700px]:grid-cols-2">
         <Card title="Посещения" action={byMonth("посещения по месяцам", "Визиты", "visits")}>
           <Columns format={(n) => plural(n, "визит", "визита", "визитов")} data={data.byMonth.map((m) => ({ label: label(m.month), value: m.visits }))} />
         </Card>

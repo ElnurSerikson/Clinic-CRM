@@ -2,7 +2,7 @@ import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { ConvexError } from "convex/values";
 import { ArchiveRestore, CalendarDays, CalendarPlus, ChartColumn, FileHeart, Paperclip, Plus, WalletCards } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { useParams, useSearchParams } from "react-router";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
@@ -10,7 +10,7 @@ import { fullName } from "../../convex/lib/model";
 import { clinicNow } from "../../convex/lib/schedule";
 import { dateLong, dateShort, dateTime, METHOD, money, month, monthYear, plural, soonest, time, VISIT_TYPE } from "../lib/format";
 import { useAutosave, type Autosave } from "../lib/autosave";
-import { useAction, useMedia, useNow, useUpload } from "../lib/hooks";
+import { ROWS, useAction, useMedia, useNow, useUpload } from "../lib/hooks";
 import { Columns } from "../ui/chart";
 import { DateInput } from "../ui/date-picker";
 import { ExportBtn, stamp } from "../ui/export-btn";
@@ -18,7 +18,7 @@ import { Drawer } from "../ui/overlay";
 import { SaveError, SaveStatus } from "../ui/save-status";
 import { PageHead } from "../ui/toolbar";
 import { Options, Select } from "../ui/select";
-import { Area, Btn, Card, Cell, Empty, Field, Info, Input, Kpi, Loading, Note, Row, Table, Tabs, Tag, VisitTag, cx } from "../ui/ui";
+import { Area, Btn, Card, Cell, Empty, Field, Info, Input, Kpi, Line, Loading, Note, Row, Table, Tabs, Tag, VisitTag, cx } from "../ui/ui";
 import { AppointmentDrawer, PayForm, type Target } from "./appointment-drawer";
 import { BirthField, checkPerson, ContactFields, fromForm, IinField, NameFields, SexField, toForm, type PersonForm } from "./person-fields";
 import { DetailLayout } from "./detail-layout";
@@ -180,7 +180,7 @@ function MedCard({ p, today }: { p: Patient; today: string }) {
     </Btn>
   );
   return (
-    <div className="grid gap-4 xl:@min-[900px]:grid-cols-2">
+    <div className="grid gap-4 @min-[900px]:grid-cols-2">
       <Health p={p} />
       <Card title="Медицинская история" action={add("note")}>
         {!data ? (
@@ -293,7 +293,7 @@ function DocumentRow({ x }: { x: Med["documents"][number] }) {
           value={auto.draft.name}
           onChange={(e) => auto.set({ name: e.target.value }, "pause")}
         />
-        <div className="w-[160px] max-sm:w-full">
+        <div className="w-[160px] @max-[560px]:w-full">
           <Select aria-label="Вид документа" className="h-10 bg-white" value={auto.draft.kind} onChange={(e) => auto.set({ kind: e.target.value as typeof x.kind })}>
             <Options of={DOCUMENT} />
           </Select>
@@ -476,32 +476,11 @@ const FILL = cx(LINE, "w-full whitespace-normal leading-tight");
 
 const initials = (name: string) => name.split(" ").map((w, i) => (i ? `${w[0]}.` : w)).join(" ");
 
-/** Та же строка на телефоне. Текст одного размера и жирности, второстепенное отличается только цветом. */
-const Line = ({ title, action, note, tag, right, onClick }: { title: string; action?: string; note: string; tag?: ReactNode; right: ReactNode; onClick?: () => void }) => (
-  <li onClick={onClick} className={cx("rounded-in bg-soft px-3.5 py-2.5", onClick && "cursor-pointer transition hover:bg-navy-t")}>
-    {onClick ? (
-      <button type="button" className="flex w-full gap-3 text-left">
-        <span className="min-w-0 flex-1 truncate">{title}</span>
-        {action && <span className="underline underline-offset-4">{action}</span>}
-      </button>
-    ) : (
-      <p className="truncate">{title}</p>
-    )}
-    <div className="num flex min-h-6 items-center justify-between gap-3 whitespace-nowrap">
-      <span className="flex min-w-0 items-center gap-2">
-        <span className="truncate text-mut">{note}</span>
-        {tag}
-      </span>
-      {right}
-    </div>
-  </li>
-);
-
 const statusText = (v: Visit) => (v.cancelled ? "Отменена" : { booked: "Записан", visited: "Посетил", noshow: "Не явился" }[v.status]);
 
 function Visits({ p, visits }: { p: Patient; visits: Visit[] }) {
   const { date: today, minute } = useNow();
-  const cards = !useMedia("(min-width: 768px)");
+  const cards = !useMedia(ROWS);
   const [target, setTarget] = useState<Target | null>(null);
   const set = (id: Id<"appointments">) => setTarget({ id });
   const isNext = (v: Visit) => !v.cancelled && v.status === "booked" && v.date >= today;
@@ -579,7 +558,7 @@ function Visits({ p, visits }: { p: Patient; visits: Visit[] }) {
 function Finance({ p, visits }: { p: Patient; visits: Visit[] }) {
   /** Открытая строка: платёж или неоплаченный визит. */
   const [openId, setOpen] = useState<string | null>(null);
-  const cards = !useMedia("(min-width: 768px)");
+  const cards = !useMedia(ROWS);
   const debts = visits.filter((v) => !v.cancelled && v.rendered && v.left > 0);
   const ops = visits
     .flatMap((v) => v.operations.map((o) => ({ ...o, visit: v })))
@@ -718,7 +697,7 @@ function Analytics({ p, visits, today }: { p: Patient; visits: Visit[]; today: s
     return d.toISOString().slice(0, 7);
   });
   const ops = visits.flatMap((v) => v.operations);
-  const cards = !useMedia("(min-width: 768px)");
+  const cards = !useMedia(ROWS);
   /** Сумма — согласованная стоимость оказанных услуг, как в «Финансах», а не поступившие оплаты. */
   const byService = new Map<string, { name: string; count: number; sum: number }>();
   for (const v of visits.filter((v) => !v.cancelled && v.rendered)) {
@@ -736,18 +715,18 @@ function Analytics({ p, visits, today }: { p: Patient; visits: Visit[]; today: s
   return (
     <>
       {/* Деньги и визиты двумя рядами на всю ширину, без пустого места в конце. */}
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-4 @min-[360px]:grid-cols-2 @min-[360px]:@max-[540px]:*:first:col-span-2 @min-[540px]:grid-cols-3">
         <Kpi label="Стоимость услуг">{money(stats.rendered)}</Kpi>
         <Kpi label="Оплачено">{money(stats.paid)}</Kpi>
         <Kpi label="Задолженность" bad={stats.debt > 0}>
           {money(stats.debt)}
         </Kpi>
       </div>
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid gap-4 @min-[360px]:grid-cols-2">
         <Kpi label="Визиты">{done.length}</Kpi>
         <Kpi label="Средний чек">{money(paidVisits ? Math.round(stats.paid / paidVisits) : 0)}</Kpi>
       </div>
-      <div className="grid gap-4 xl:@min-[700px]:grid-cols-2">
+      <div className="grid gap-4 @min-[700px]:grid-cols-2">
         <Card title="Посещения" action={byMonth("посещения по месяцам", visitsBy, "Визиты")}>
           <Columns
             format={(n) => plural(n, "визит", "визита", "визитов")}
