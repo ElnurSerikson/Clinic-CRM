@@ -111,7 +111,7 @@ export function PatientBlock({
         </button>
       ))}
       {typed && results?.length === 0 && <p className="px-1 text-mut">Пациент не найден</p>}
-      <Btn sm variant="soft" icon={UserPlus} className="justify-self-start" onClick={() => setMode("create")}>
+      <Btn sm icon={UserPlus} className="justify-self-start" onClick={() => setMode("create")}>
         Создать нового пациента
       </Btn>
     </div>

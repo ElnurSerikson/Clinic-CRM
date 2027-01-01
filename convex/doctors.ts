@@ -296,7 +296,10 @@ export const patients = query({
         .withIndex("by_doctor", (q) => q.eq("doctorId", id))
         .order("desc")
         .collect()
-    ).filter((a) => !a.cancelledAt && a.status === "visited");
+    )
+      .filter((a) => !a.cancelledAt && a.status === "visited")
+      // Индекс знает только дату: внутри дня сортируем по времени.
+      .sort((a, b) => b.date.localeCompare(a.date) || b.start - a.start);
     const people = new Map<
       Id<"patients">,
       { _id: Id<"patients">; name: string; phone?: string; visits: number; last: string }

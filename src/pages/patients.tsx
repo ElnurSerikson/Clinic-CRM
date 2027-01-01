@@ -306,9 +306,9 @@ export function PatientsPage() {
                     ["ФИО", "left", "pl-1"],
                     ["Дата рождения", "left", WIDE],
                     "Телефон",
+                    ["Оплачено", "right"],
                     ["Визиты", "right", WIDE],
                     ["Последний визит", "left", MID],
-                    ["Оплачено", "right"],
                   ]}
                 >
                   {rowsHere.map((p) => (
@@ -326,11 +326,11 @@ export function PatientsPage() {
                       </Cell>
                       <Cell className={WIDE}>{dateShort(p.birthDate)}</Cell>
                       <Cell className="num whitespace-nowrap">{phone(p.phone)}</Cell>
+                      <Cell right>{money(p.paid)}</Cell>
                       <Cell right className={WIDE}>
                         {p.visits}
                       </Cell>
                       <Cell className={cx("whitespace-nowrap", MID)}>{dateShort(p.lastVisit)}</Cell>
-                      <Cell right>{money(p.paid)}</Cell>
                       <Cell className="w-px py-1 pr-2 pl-0">
                         <RowActions name={p.name} actions={actions(p)} />
                       </Cell>

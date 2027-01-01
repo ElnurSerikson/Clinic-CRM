@@ -113,7 +113,7 @@ export function Chips<K extends string>({
           onClick={() => onChange(k)}
           className={cx(
             "h-9 rounded-full px-4 text-[13px] whitespace-nowrap transition max-md:h-[42px] max-md:px-1 max-[359px]:px-0 max-[359px]:text-xs max-[359px]:tracking-tight",
-            k === value ? "bg-sec text-white" : "bg-white text-tx2 hover:bg-navy-t",
+            k === value ? "bg-navy text-white" : "bg-white text-tx2 hover:bg-navy-t",
           )}
         >
           {options[k]}
@@ -187,7 +187,7 @@ export function Filters<V extends object>({
       <Btn variant="white" className="max-md:w-full" icon={SlidersHorizontal} aria-haspopup="dialog" onClick={() => set(true)}>
         Фильтры
         {count > 0 && (
-          <span className="num grid size-5 place-items-center rounded-full bg-sec text-[11px] text-white">{count}</span>
+          <span className="num grid size-5 place-items-center rounded-full bg-navy text-[11px] text-white">{count}</span>
         )}
       </Btn>
       {open && (

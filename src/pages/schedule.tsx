@@ -40,7 +40,7 @@ export function SchedulePage() {
               ["Сегодня", now.date],
               ["Завтра", addDays(now.date, 1)],
             ].map(([label, d]) => (
-              <Btn key={label} variant={d === date ? "sec" : "white"} aria-pressed={d === date} className="max-md:flex-1 md:h-10" onClick={() => go(d)}>
+              <Btn key={label} variant={d === date ? "pri" : "white"} aria-pressed={d === date} className="max-md:flex-1 md:h-10" onClick={() => go(d)}>
                 {label}
               </Btn>
             ))}

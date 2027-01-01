@@ -311,7 +311,7 @@ export function Pagination({
                     aria-label={`Страница ${n}`}
                     aria-current={n === page ? "page" : undefined}
                     onClick={() => n !== page && go(n)}
-                    className={cx(item, n === page ? "bg-sec text-white" : "hover:bg-navy-t")}
+                    className={cx(item, n === page ? "bg-navy text-white" : "hover:bg-navy-t")}
                   >
                     {n}
                   </button>

@@ -1,26 +1,26 @@
 @import "tailwindcss";
 
 /*
- * Токены из docs/ui-kit-medical.html. Заливки и линии — только из синего набора:
- * #1a2a42, #26395a, #4a5d7c, #9bb3c0, #cbd8e0, #e4ebf0. Кроме него — белый, серый фон и серый текст.
+ * Поверхности — белые карточки и нейтральные серые без голубизны. Синий — только смысл: действия, выбранное, статусы.
  * Красный — исключение: ошибки, долги, отмена и удаление.
  */
 @theme {
-  --color-app: #f5f5f5;
-  --color-soft: #f5f5f5;
-  --color-grey: #e4ebf0;
-  --color-plate: #e6e6e6;
-  --color-line: #e4ebf0;
-  --color-line-2: #cbd8e0;
+  /* Фон страницы. Только фон, на компонентах не повторяется. Он темнее строк, чтобы белые карточки были видны. */
+  --color-app: #e9eaec;
+  /* Строки, поля, неактивные вкладки. */
+  --color-soft: #f5f5f6;
+  --color-grey: #dfe0e4;
+  --color-line: #e4e5ea;
+  --color-line-2: #d3d6de;
   --color-navy: #1a2a42;
   --color-navy-h: #26395a;
   --color-navy-2: #4a5d7c;
   --color-navy-3: #9bb3c0;
-  /* Второй цвет: всё выбранное — чипсы, вкладки, дни. Основной navy — действия и меню. Текст на нём белый. */
+  /* Второй цвет: вспомогательные значки. Всё выбранное (вкладки, чипсы, дни, страницы) — основной navy. */
   --color-sec: #4a5d7c;
-  --color-sec-h: #26395a;
   --color-navy-l: #cbd8e0;
-  --color-navy-t: #e4ebf0;
+  /* Наведение, выбранная строка, аватары. */
+  --color-navy-t: #dfe0e4;
   --color-tx: #1a2a42;
   --color-tx2: #4b4e56;
   --color-mut: #686b74;
@@ -84,7 +84,7 @@
 }
 /* Нерабочее время в календаре */
 @utility hatch {
-  background: repeating-linear-gradient(135deg, #e4ebf0 0 5px, #f5f5f5 5px 10px);
+  background: repeating-linear-gradient(135deg, var(--color-line) 0 5px, #fff 5px 10px);
 }
 
 /* Дровер мягко выезжает справа и так же уходит вправо, фон темнеет и светлеет вместе с ним. */

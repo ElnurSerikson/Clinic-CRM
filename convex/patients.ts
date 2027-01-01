@@ -250,6 +250,7 @@ export const visits = query({
               amount: p.amount,
               method: p.method,
               staff: await staff(p.staffId),
+              comment: p.comment,
             })),
             ...money.refunds.map(async (r) => ({
               _id: r._id as string,
@@ -258,6 +259,7 @@ export const visits = query({
               amount: r.amount,
               method: money.payments.find((p) => p._id === r.paymentId)!.method,
               staff: await staff(r.staffId),
+              comment: r.reason as string | undefined,
             })),
           ]),
         };

@@ -41,7 +41,7 @@ export function PersonCard({
           <div key={label} role="group" aria-label={label} className={cx("relative grid min-w-0", i > 0 && "border-t border-line pt-4")} onFocus={() => setAt(i)}>
             {/* Статус стоит в свободном месте: рядом с подписью поля. */}
             {at === i && <SaveStatus auto={auto} className={cx("absolute right-0 text-xs", i > 0 ? "top-[17px]" : "top-0")} />}
-                          <div className="flex flex-col gap-4 @min-[560px]:flex-row @min-[560px]:items-center @min-[560px]:gap-5">
+            <div className="flex flex-col gap-4 @min-[560px]:flex-row @min-[560px]:items-center @min-[560px]:gap-5">
               {i === 0 && !wide && <div className="flex-none self-center">{photo}</div>}
               <div className="grid min-w-0 flex-1 gap-2 @min-[560px]:grid-cols-2">{fields}</div>
             </div>

@@ -1,23 +1,25 @@
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { ArchiveRestore, CalendarDays, ChartColumn, FileHeart, Paperclip, Plus, WalletCards } from "lucide-react";
-import { useState } from "react";
+import { ConvexError } from "convex/values";
+import { ArchiveRestore, CalendarDays, CalendarPlus, ChartColumn, FileHeart, Paperclip, Plus, WalletCards } from "lucide-react";
+import { useState, type ReactNode } from "react";
 import { useParams, useSearchParams } from "react-router";
 import { api } from "../../convex/_generated/api";
-import type { Doc, Id } from "../../convex/_generated/dataModel";
+import type { Id } from "../../convex/_generated/dataModel";
 import { fullName } from "../../convex/lib/model";
 import { clinicNow } from "../../convex/lib/schedule";
-import { dateLong, dateShort, dateTime, METHOD, money, month, plural, time, VISIT_TYPE } from "../lib/format";
+import { dateLong, dateShort, dateTime, METHOD, money, month, monthYear, plural, soonest, time, VISIT_TYPE } from "../lib/format";
 import { useAutosave, type Autosave } from "../lib/autosave";
-import { useAction, useNow, useUpload } from "../lib/hooks";
-import { Columns, Ranks } from "../ui/chart";
+import { useAction, useMedia, useNow, useUpload } from "../lib/hooks";
+import { Columns } from "../ui/chart";
 import { DateInput } from "../ui/date-picker";
+import { ExportBtn, stamp } from "../ui/export-btn";
 import { Drawer } from "../ui/overlay";
 import { SaveError, SaveStatus } from "../ui/save-status";
 import { PageHead } from "../ui/toolbar";
 import { Options, Select } from "../ui/select";
-import { Area, Btn, Card, Cell, Empty, Field, Input, Kpi, Loading, Note, Row, Table, Tabs, Tag, VisitTag, cx } from "../ui/ui";
-import { AppointmentDrawer, PayForm } from "./appointment-drawer";
+import { Area, Btn, Card, Cell, Empty, Field, Info, Input, Kpi, Loading, Note, Row, Table, Tabs, Tag, VisitTag, cx } from "../ui/ui";
+import { AppointmentDrawer, PayForm, type Target } from "./appointment-drawer";
 import { BirthField, checkPerson, ContactFields, fromForm, IinField, NameFields, SexField, toForm, type PersonForm } from "./person-fields";
 import { DetailLayout } from "./detail-layout";
 import { PersonCard } from "./person-card";
@@ -68,7 +70,7 @@ export function PatientPage() {
             <Note>
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                 <span className="min-w-0 flex-1">Карточка в архиве</span>
-                <Btn sm variant="white" icon={ArchiveRestore} onClick={() => run(() => setArchived({ ids: [p._id], archived: false }), "Пациент возвращён из архива")}>
+                <Btn sm icon={ArchiveRestore} onClick={() => run(() => setArchived({ ids: [p._id], archived: false }), "Пациент возвращён из архива")}>
                   Вернуть
                 </Btn>
               </div>
@@ -83,11 +85,11 @@ export function PatientPage() {
         ) : !visits ? (
           <Loading />
         ) : tab === "visits" ? (
-          <Visits visits={visits} today={today} />
+          <Visits p={p} visits={visits} />
         ) : tab === "finance" ? (
           <Finance p={p} visits={visits} />
         ) : (
-          <Analytics visits={visits} today={today} paid={p.stats.paid} />
+          <Analytics p={p} visits={visits} today={today} />
         )}
       </DetailLayout>
     </>
@@ -173,7 +175,7 @@ function MedCard({ p, today }: { p: Patient; today: string }) {
   const [open, set] = useState<{ kind: "note" | "prescription" | "document"; id: string } | null>(null);
   const close = () => set(null);
   const add = (kind: "note" | "prescription" | "document") => (
-    <Btn sm variant="soft" icon={Plus} className="max-sm:px-3" onClick={() => set({ kind, id: "new" })}>
+    <Btn sm icon={Plus} className="max-sm:px-3" onClick={() => set({ kind, id: "new" })}>
       Добавить
     </Btn>
   );
@@ -422,6 +424,8 @@ function PrescriptionForm({ id, item, today, onClose }: { id: Id<"patients">; it
   );
 }
 
+const baseName = (file: File | null) => file?.name.replace(/\.[^.]+$/, "") ?? "";
+
 function DocumentForm({ id, onClose }: { id: Id<"patients">; onClose: () => void }) {
   const [file, setFile] = useState<File | null>(null);
   const [name, setName] = useState("");
@@ -432,7 +436,11 @@ function DocumentForm({ id, onClose }: { id: Id<"patients">; onClose: () => void
     <FormDrawer
       title="Новый документ"
       onClose={onClose}
-      onSubmit={async () => add({ patientId: id, name, kind, storageId: await upload(file!) })}
+      onSubmit={async () => {
+        // До загрузки файла: иначе он останется в хранилище без документа.
+        if (!name.trim()) throw new ConvexError("Укажите название документа");
+        return add({ patientId: id, name, kind, storageId: await upload(file!) });
+      }}
     >
       <Field label="Файл" hint="До 20 МБ">
         <input
@@ -442,7 +450,8 @@ function DocumentForm({ id, onClose }: { id: Id<"patients">; onClose: () => void
           onChange={(e) => {
             const x = e.target.files?.[0] ?? null;
             setFile(x);
-            if (x && !name) setName(x.name.replace(/\.[^.]+$/, ""));
+            // Выбрали другой файл — название тоже меняем, если его не правили руками.
+            if (x && (!name.trim() || name === baseName(file))) setName(baseName(x));
           }}
         />
       </Field>
@@ -460,109 +469,247 @@ function DocumentForm({ id, onClose }: { id: Id<"patients">; onClose: () => void
 
 /* ---------- Посещения ---------- */
 
-function Visits({ visits, today }: { visits: Visit[]; today: string }) {
-  const [open, set] = useState<Id<"appointments"> | null>(null);
+/** Строки визитов и платежей в одну линию и одной высоты. Остальное о строке — в дровере по нажатию. */
+const LINE = "h-[52px] py-0 whitespace-nowrap";
+/** Колонка услуги забирает свободную ширину. В тесноте название встаёт в две строки, высота строки та же. */
+const FILL = cx(LINE, "w-full whitespace-normal leading-tight");
+
+const initials = (name: string) => name.split(" ").map((w, i) => (i ? `${w[0]}.` : w)).join(" ");
+
+/** Та же строка на телефоне. Текст одного размера и жирности, второстепенное отличается только цветом. */
+const Line = ({ title, action, note, tag, right, onClick }: { title: string; action?: string; note: string; tag?: ReactNode; right: ReactNode; onClick?: () => void }) => (
+  <li onClick={onClick} className={cx("rounded-in bg-soft px-3.5 py-2.5", onClick && "cursor-pointer transition hover:bg-navy-t")}>
+    {onClick ? (
+      <button type="button" className="flex w-full gap-3 text-left">
+        <span className="min-w-0 flex-1 truncate">{title}</span>
+        {action && <span className="underline underline-offset-4">{action}</span>}
+      </button>
+    ) : (
+      <p className="truncate">{title}</p>
+    )}
+    <div className="num flex min-h-6 items-center justify-between gap-3 whitespace-nowrap">
+      <span className="flex min-w-0 items-center gap-2">
+        <span className="truncate text-mut">{note}</span>
+        {tag}
+      </span>
+      {right}
+    </div>
+  </li>
+);
+
+const statusText = (v: Visit) => (v.cancelled ? "Отменена" : { booked: "Записан", visited: "Посетил", noshow: "Не явился" }[v.status]);
+
+function Visits({ p, visits }: { p: Patient; visits: Visit[] }) {
+  const { date: today, minute } = useNow();
+  const cards = !useMedia("(min-width: 768px)");
+  const [target, setTarget] = useState<Target | null>(null);
+  const set = (id: Id<"appointments">) => setTarget({ id });
   const isNext = (v: Visit) => !v.cancelled && v.status === "booked" && v.date >= today;
   const next = visits.filter(isNext).sort((a, b) => a.date.localeCompare(b.date) || a.start - b.start);
-  const past = visits.filter((v) => !isNext(v));
-  const table = (rows: Visit[]) => (
-    <Table head={["Дата", "Врач", "Услуга", "Тип визита", "Статус"]} min={720}>
-      {rows.map((v) => (
-        <Row key={v._id} onClick={() => set(v._id)}>
-          <Cell className="num whitespace-nowrap">
-            <button type="button" className="font-medium">
-              {dateShort(v.date)}, {time(v.start)}
-            </button>
-          </Cell>
-          <Cell>{v.doctor}</Cell>
-          <Cell>{v.service}</Cell>
-          <Cell>{VISIT_TYPE[v.visitType]}</Cell>
-          <Cell>
-            <VisitTag status={v.status} cancelled={v.cancelled} />
-          </Cell>
-        </Row>
-      ))}
-    </Table>
-  );
+  // С сервера визиты идут по дате, а внутри дня — в порядке создания: время досортировываем здесь.
+  const past = visits.filter((v) => !isNext(v)).sort((a, b) => b.date.localeCompare(a.date) || b.start - a.start);
+  const table = (rows: Visit[]) =>
+    cards ? (
+      <ul className="grid grid-cols-1 gap-2">
+        {rows.map((v) => (
+          <Line
+            key={v._id}
+            title={v.service}
+            note={`${dateShort(v.date)}, ${time(v.start)}`}
+            right={<VisitTag status={v.status} cancelled={v.cancelled} />}
+            onClick={() => set(v._id)}
+          />
+        ))}
+      </ul>
+    ) : (
+      <Table head={["Дата", "Статус", "Врач", "Услуга"]} min={0} tight>
+        {rows.map((v) => (
+          <Row key={v._id} onClick={() => set(v._id)}>
+            <Cell className={cx(LINE, "num")}>
+              <button type="button">
+                {dateShort(v.date)}, {time(v.start)}
+              </button>
+            </Cell>
+            <Cell className={LINE}>
+              <VisitTag status={v.status} cancelled={v.cancelled} />
+            </Cell>
+            <Cell className={LINE}>
+              <span className="@min-[900px]:hidden">{initials(v.doctor)}</span>
+              <span className="hidden @min-[900px]:inline">{v.doctor}</span>
+            </Cell>
+            <Cell className={FILL}>
+              <span className="line-clamp-2">{v.service}</span>
+            </Cell>
+          </Row>
+        ))}
+      </Table>
+    );
   return (
     <>
-      <Card title="Предстоящие визиты">
+      <Card
+        title="Предстоящие визиты"
+        action={
+          <Btn sm icon={CalendarPlus} className="max-sm:px-3" onClick={() => setTarget({ date: today, start: soonest(minute), patientId: p._id })}>
+            Записать
+          </Btn>
+        }
+      >
         {next.length ? table(next) : <Empty title="Визитов нет" />}
       </Card>
-      <Card title="История визитов">{past.length ? table(past) : <Empty title="Визитов нет" />}</Card>
-      {open && <AppointmentDrawer target={{ id: open }} onClose={() => set(null)} />}
+      <Card
+        title="История визитов"
+        action={
+          <ExportBtn
+            name={`${fullName(p)}, история визитов`}
+            head={["Дата", "Статус", "Врач", "Услуга", "Тип визита", "Стоимость, ₸", "Оплачено, ₸"]}
+            rows={past.map((v) => [stamp(v.date, v.start), statusText(v), v.doctor, v.service, VISIT_TYPE[v.visitType], v.price, v.paid])}
+          />
+        }
+      >
+        {past.length ? table(past) : <Empty title="Визитов нет" />}
+      </Card>
+      {target && <AppointmentDrawer target={target} onClose={() => setTarget(null)} />}
     </>
   );
 }
 
 /* ---------- Финансы ---------- */
 
-function Finance({ p, visits }: { p: Doc<"patients">; visits: Visit[] }) {
+/** История платежей. Сверху неоплаченные визиты: долг виден там же, где оплаты, и гасится из своей строки. */
+function Finance({ p, visits }: { p: Patient; visits: Visit[] }) {
+  /** Открытая строка: платёж или неоплаченный визит. */
+  const [openId, setOpen] = useState<string | null>(null);
+  const cards = !useMedia("(min-width: 768px)");
   const debts = visits.filter((v) => !v.cancelled && v.rendered && v.left > 0);
   const ops = visits
     .flatMap((v) => v.operations.map((o) => ({ ...o, visit: v })))
     .sort((a, b) => b.at - a.at);
+  // Долг погашен полностью — визита здесь уже нет, и дровер закрывается сам.
+  const due = debts.find((v) => v._id === openId);
+  const op = ops.find((o) => o._id === openId);
+  const visit = due ?? op?.visit;
+  const sum = (o: (typeof ops)[number]) =>
+    o.kind === "refund" ? <span className="text-red-h">Возврат {money(-o.amount)}</span> : money(o.amount);
+  const debt = (v: Visit) => <span className="text-red-h">Долг {money(v.left)}</span>;
+  const visitAt = (v: Visit) => `${dateShort(v.date)}, ${time(v.start)}`;
   return (
     <>
-      <div className="grid gap-4 sm:grid-cols-3">
-        <Kpi label="Стоимость оказанных услуг">{money(p.stats.rendered)}</Kpi>
-        <Kpi label="Оплачено">{money(p.stats.paid)}</Kpi>
-        <Kpi label="Задолженность" bad={p.stats.debt > 0}>
-          {money(p.stats.debt)}
-        </Kpi>
-      </div>
-      <Card title="Погашение задолженности">
-        {debts.length ? (
-          <div className="grid gap-3 lg:max-xl:grid-cols-2 xl:@min-[760px]:grid-cols-2">
+      <Card
+        title="История платежей"
+        action={
+          <ExportBtn
+            name={`${fullName(p)}, история платежей`}
+            head={["Дата", "Операция", "Способ", "Сумма, ₸", "Долг, ₸", "Услуга", "Врач", "Сотрудник", "Комментарий"]}
+            rows={[
+              ...debts.map((v) => [stamp(v.date, v.start), "Долг", "", undefined, v.left, v.service, v.doctor]),
+              ...ops.map((o) => {
+                const at = clinicNow(o.at);
+                const back = o.kind === "refund";
+                return [stamp(at.date, at.minute), back ? "Возврат" : "Оплата", METHOD[o.method], back ? -o.amount : o.amount, undefined, o.visit.service, o.visit.doctor, o.staff, o.comment];
+              }),
+            ]}
+          />
+        }
+      >
+        {!ops.length && !debts.length ? (
+          <Empty title="Платежей нет" />
+        ) : cards ? (
+          <ul className="grid grid-cols-1 gap-2">
             {debts.map((v) => (
-              <div key={v._id} className="grid content-start gap-3 rounded-in p-4 shadow-[inset_0_0_0_1px_var(--color-line-2)]">
-                <div>
-                  <b className="font-medium">{v.service}</b>
-                  <p className="text-[13px] text-mut">
-                    {dateLong(v.date)} · {v.doctor}
-                  </p>
-                  <p className="num mt-1 text-[13px]">
-                    Стоимость {money(v.price)}, оплачено {money(v.paid)}, <b className="font-medium text-red-h">долг {money(v.left)}</b>
-                  </p>
-                </div>
-                <PayForm key={v.left} id={v._id} left={v.left} />
-              </div>
+              <Line
+                key={v._id}
+                title={v.service}
+                action="Оплатить"
+                note={dateShort(v.date)}
+                right={debt(v)}
+                onClick={() => setOpen(v._id)}
+              />
             ))}
-          </div>
-        ) : (
-          <Empty title="Задолженности нет" />
-        )}
-      </Card>
-      <Card title="История платежей">
-        {ops.length ? (
-          <Table head={["Дата и время", "Услуга и визит", "Врач", "Способ", "Сотрудник", ["Сумма", "right"]]} min={740}>
             {ops.map((o) => (
-              <Row key={o._id}>
-                <Cell className="num whitespace-nowrap">{dateTime(o.at)}</Cell>
-                <Cell>
-                  {o.visit.service}
-                  <span className="block text-[12.5px] text-mut">Визит {dateShort(o.visit.date)}</span>
+              <Line
+                key={o._id}
+                title={o.visit.service}
+                note={dateTime(o.at).split(", ")[0]}
+                tag={<Tag tone="ok">{METHOD[o.method]}</Tag>}
+                // «Возврат» словом рядом с датой и способом не помещается, хватает красной суммы с минусом.
+                right={o.kind === "refund" ? <span className="text-red-h">{money(-o.amount)}</span> : money(o.amount)}
+                onClick={() => setOpen(o._id)}
+              />
+            ))}
+          </ul>
+        ) : (
+          <Table head={["Дата", "Способ", "Сумма", "Услуга"]} min={0} tight>
+            {debts.map((v) => (
+              <Row key={v._id} onClick={() => setOpen(v._id)}>
+                <Cell className={cx(LINE, "num")}>{visitAt(v)}</Cell>
+                <Cell className={LINE}>
+                  {/* Нажатие доходит до строки, она и открывает дровер. */}
+                  <Btn sm>
+                    Оплатить
+                  </Btn>
                 </Cell>
-                <Cell>{o.visit.doctor}</Cell>
-                <Cell>{METHOD[o.method]}</Cell>
-                <Cell>{o.staff}</Cell>
-                <Cell right className={o.kind === "refund" ? "text-red-h" : undefined}>
-                  {o.kind === "refund" ? <>Возврат {money(-o.amount)}</> : money(o.amount)}
+                <Cell className={cx(LINE, "num")}>{debt(v)}</Cell>
+                <Cell className={FILL}>
+                  <span className="line-clamp-2">{v.service}</span>
+                </Cell>
+              </Row>
+            ))}
+            {ops.map((o) => (
+              <Row key={o._id} onClick={() => setOpen(o._id)}>
+                <Cell className={cx(LINE, "num")}>
+                  <button type="button">{dateTime(o.at)}</button>
+                </Cell>
+                <Cell className={LINE}>
+                  <Tag tone="ok">{METHOD[o.method]}</Tag>
+                </Cell>
+                <Cell className={cx(LINE, "num")}>{sum(o)}</Cell>
+                <Cell className={FILL}>
+                  <span className="line-clamp-2">{o.visit.service}</span>
                 </Cell>
               </Row>
             ))}
           </Table>
-        ) : (
-          <Empty title="Платежей нет" />
         )}
       </Card>
+      {visit && (
+        <Drawer title={op?.kind === "refund" ? "Возврат" : "Оплата"} onClose={() => setOpen(null)}>
+          <dl className="grid grid-cols-2 gap-3">
+            <Info label="Услуга">{visit.service}</Info>
+            <Info label="Врач">{visit.doctor}</Info>
+            <Info label="Визит">{visitAt(visit)}</Info>
+            <Info label="Стоимость">{money(visit.price)}</Info>
+            {op ? (
+              <>
+                <Info label={op.kind === "refund" ? "Дата возврата" : "Дата оплаты"}>{dateTime(op.at)}</Info>
+                <Info label="Сумма">{sum(op)}</Info>
+                <Info label="Способ">{METHOD[op.method]}</Info>
+                <Info label="Сотрудник">{op.staff}</Info>
+                {op.comment && (
+                  <div className="col-span-2">
+                    <Info label={op.kind === "refund" ? "Причина возврата" : "Комментарий"}>{op.comment}</Info>
+                  </div>
+                )}
+              </>
+            ) : (
+              <>
+                <Info label="Оплачено">{money(visit.paid)}</Info>
+                <Info label="Долг">
+                  <span className="text-red-h">{money(visit.left)}</span>
+                </Info>
+              </>
+            )}
+          </dl>
+          {due && <PayForm key={due.left} id={due._id} left={due.left} />}
+        </Drawer>
+      )}
     </>
   );
 }
 
 /* ---------- Аналитика ---------- */
 
-function Analytics({ visits, today, paid }: { visits: Visit[]; today: string; paid: number }) {
+function Analytics({ p, visits, today }: { p: Patient; visits: Visit[]; today: string }) {
+  const { stats } = p;
   const done = visits.filter((v) => !v.cancelled && v.status === "visited");
   const paidVisits = visits.filter((v) => v.paid > 0).length;
   const months = Array.from({ length: 6 }, (_, i) => {
@@ -571,40 +718,74 @@ function Analytics({ visits, today, paid }: { visits: Visit[]; today: string; pa
     return d.toISOString().slice(0, 7);
   });
   const ops = visits.flatMap((v) => v.operations);
-  const services = new Map<string, number>();
-  for (const v of done.filter((v) => v.rendered)) services.set(v.service, (services.get(v.service) ?? 0) + 1);
+  const cards = !useMedia("(min-width: 768px)");
+  /** Сумма — согласованная стоимость оказанных услуг, как в «Финансах», а не поступившие оплаты. */
+  const byService = new Map<string, { name: string; count: number; sum: number }>();
+  for (const v of visits.filter((v) => !v.cancelled && v.rendered)) {
+    const s = byService.get(v.service) ?? { name: v.service, count: 0, sum: 0 };
+    byService.set(v.service, { ...s, count: s.count + 1, sum: s.sum + v.price });
+  }
+  const services = [...byService.values()].sort((a, b) => b.count - a.count || b.sum - a.sum);
+  const visitsBy = months.map((m) => done.filter((v) => v.date.startsWith(m)).length);
+  const paidBy = months.map((m) =>
+    ops.filter((o) => clinicNow(o.at).date.startsWith(m)).reduce((s, o) => s + (o.kind === "refund" ? -o.amount : o.amount), 0),
+  );
+  const byMonth = (title: string, values: number[], unit: string) => (
+    <ExportBtn name={`${fullName(p)}, ${title}`} head={["Месяц", unit]} rows={values.some(Boolean) ? months.map((m, i) => [monthYear(m), values[i]]) : []} />
+  );
   return (
     <>
+      {/* Деньги и визиты двумя рядами на всю ширину, без пустого места в конце. */}
       <div className="grid gap-4 sm:grid-cols-3">
+        <Kpi label="Стоимость услуг">{money(stats.rendered)}</Kpi>
+        <Kpi label="Оплачено">{money(stats.paid)}</Kpi>
+        <Kpi label="Задолженность" bad={stats.debt > 0}>
+          {money(stats.debt)}
+        </Kpi>
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2">
         <Kpi label="Визиты">{done.length}</Kpi>
-        <Kpi label="Средний чек">{money(paidVisits ? Math.round(paid / paidVisits) : 0)}</Kpi>
-        <Kpi label="Общая сумма оплат">{money(paid)}</Kpi>
+        <Kpi label="Средний чек">{money(paidVisits ? Math.round(stats.paid / paidVisits) : 0)}</Kpi>
       </div>
       <div className="grid gap-4 xl:@min-[700px]:grid-cols-2">
-        <Card title="Посещения за 6 месяцев">
+        <Card title="Посещения" action={byMonth("посещения по месяцам", visitsBy, "Визиты")}>
           <Columns
             format={(n) => plural(n, "визит", "визита", "визитов")}
-            data={months.map((m) => ({ label: month(m), value: done.filter((v) => v.date.startsWith(m)).length }))}
+            data={months.map((m, i) => ({ label: month(m), value: visitsBy[i] }))}
           />
         </Card>
-        <Card title="Оплаты за 6 месяцев">
+        <Card title="Оплаты" action={byMonth("оплаты по месяцам", paidBy, "Оплаты, ₸")}>
           <Columns
             format={money}
-            data={months.map((m) => ({
-              label: month(m),
-              value: ops
-                .filter((o) => clinicNow(o.at).date.startsWith(m))
-                .reduce((s, o) => s + (o.kind === "refund" ? -o.amount : o.amount), 0),
-            }))}
+            data={months.map((m, i) => ({ label: month(m), value: paidBy[i] }))}
           />
         </Card>
       </div>
-      <Card title="Полученные услуги">
-        <Ranks
-          data={[...services]
-            .sort((a, b) => b[1] - a[1])
-            .map(([label, value]) => ({ label, value, note: plural(value, "раз", "раза", "раз") }))}
-        />
+      <Card
+        title="Полученные услуги"
+        action={<ExportBtn name={`${fullName(p)}, полученные услуги`} head={["Услуга", "Количество", "Сумма, ₸"]} rows={services.map((s) => [s.name, s.count, s.sum])} />}
+      >
+        {!services.length ? (
+          <Empty title="Услуг нет" />
+        ) : cards ? (
+          <ul className="grid grid-cols-1 gap-2">
+            {services.map((s) => (
+              <Line key={s.name} title={s.name} note={plural(s.count, "раз", "раза", "раз")} right={money(s.sum)} />
+            ))}
+          </ul>
+        ) : (
+          <Table head={["Кол-во", "Сумма", "Услуга"]} min={0} tight>
+            {services.map((s) => (
+              <Row key={s.name}>
+                <Cell className={cx(LINE, "num")}>{s.count}</Cell>
+                <Cell className={cx(LINE, "num")}>{money(s.sum)}</Cell>
+                <Cell className={FILL}>
+                  <span className="line-clamp-2">{s.name}</span>
+                </Cell>
+              </Row>
+            ))}
+          </Table>
+        )}
       </Card>
     </>
   );

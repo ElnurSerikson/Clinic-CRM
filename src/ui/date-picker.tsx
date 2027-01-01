@@ -13,7 +13,7 @@ const tile = (on: boolean, now: boolean) =>
   cx(
     "grid place-items-center rounded-full transition hover:bg-navy-t disabled:pointer-events-none disabled:text-grey",
     now && "bg-navy-t font-medium",
-    on && "bg-sec font-medium text-white hover:bg-sec-h",
+    on && "bg-navy font-medium text-white hover:bg-navy-h",
   );
 
 /** Тот же день через n месяцев; 31-е число превращается в последний день короткого месяца. */

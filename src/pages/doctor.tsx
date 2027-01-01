@@ -7,11 +7,12 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import type { WorkDay } from "../../convex/lib/schedule";
-import { dateShort, duration, EXCEPTION, money, month, phone, plural, time, VISIT_TYPE } from "../lib/format";
+import { dateShort, duration, EXCEPTION, money, month, monthYear, phone, plural, time, VISIT_TYPE } from "../lib/format";
 import { useAutosave, type Autosave } from "../lib/autosave";
 import { useAction, useLast, useNow } from "../lib/hooks";
 import { Columns, Ranks } from "../ui/chart";
 import { DateInput } from "../ui/date-picker";
+import { ExportBtn, stamp } from "../ui/export-btn";
 import { Drawer } from "../ui/overlay";
 import { Picker } from "../ui/picker";
 import { SaveError, SaveStatus } from "../ui/save-status";
@@ -211,7 +212,7 @@ function WorkHours({ d, today }: { d: D; today: string }) {
     <>
       <div className="grid items-start gap-4 xl:@min-[980px]:grid-cols-[minmax(0,1fr)_300px]">
         <WeekCard d={d} />
-        <Card title="Исключения" action={<Btn sm variant="soft" icon={Plus} onClick={() => setAdding(true)}>Добавить</Btn>}>
+        <Card title="Исключения" action={<Btn sm icon={Plus} onClick={() => setAdding(true)}>Добавить</Btn>}>
           {d.exceptions.length ? (
             <ul className="grid gap-2">
               {d.exceptions.map((e) => (
@@ -458,7 +459,16 @@ function Patients({ d }: { d: D }) {
   const open = (id: Id<"patients">) => () => navigate(`/patients/${id}`);
   return (
     <div className="grid gap-4 @min-[1200px]:grid-cols-2">
-      <Card title={`Список пациентов · ${data.patients.length}`}>
+      <Card
+        title={`Список пациентов · ${data.patients.length}`}
+        action={
+          <ExportBtn
+            name={`${fullName(d)}, список пациентов`}
+            head={["ФИО", "Телефон", "Визиты", "Последний визит"]}
+            rows={data.patients.map((p) => [p.name, phone(p.phone), p.visits, dateShort(p.last)])}
+          />
+        }
+      >
         {data.patients.length ? (
           <Table head={["ФИО", "Телефон", ["Визиты", "right"], "Последний"]} min={560}>
             {data.patients.map((p) => (
@@ -478,7 +488,16 @@ function Patients({ d }: { d: D }) {
           <Empty title="Пациентов нет" />
         )}
       </Card>
-      <Card title="История визитов">
+      <Card
+        title="История визитов"
+        action={
+          <ExportBtn
+            name={`${fullName(d)}, история визитов`}
+            head={["Дата", "Пациент", "Услуга", "Тип визита"]}
+            rows={data.visits.map((v) => [stamp(v.date, v.start), v.patient, v.service, VISIT_TYPE[v.visitType]])}
+          />
+        }
+      >
         {data.visits.length ? (
           <Table head={["Дата", "Пациент", "Услуга", "Тип визита"]} min={620}>
             {data.visits.map((v) => (
@@ -511,6 +530,13 @@ function Analytics({ d, today }: { d: D; today: string }) {
   const data = useLast(useQuery(api.doctors.analytics, { id: d._id, today, months: Number(months) }));
   if (!data) return <Loading />;
   const label = (m: string) => month(m);
+  const byMonth = (title: string, unit: string, key: "visits" | "revenue" | "load") => (
+    <ExportBtn
+      name={`${fullName(d)}, ${title}`}
+      head={["Месяц", unit]}
+      rows={data.byMonth.some((m) => m[key]) ? data.byMonth.map((m) => [monthYear(m.month), m[key]]) : []}
+    />
+  );
   return (
     <>
       <div className="self-start justify-self-start rounded-full bg-white">
@@ -523,16 +549,25 @@ function Analytics({ d, today }: { d: D; today: string }) {
         <Kpi label="Средний чек">{money(data.averageCheck)}</Kpi>
       </div>
       <div className="grid gap-4 xl:@min-[700px]:grid-cols-2">
-        <Card title="Посещения">
+        <Card title="Посещения" action={byMonth("посещения по месяцам", "Визиты", "visits")}>
           <Columns format={(n) => plural(n, "визит", "визита", "визитов")} data={data.byMonth.map((m) => ({ label: label(m.month), value: m.visits }))} />
         </Card>
-        <Card title="Выручка">
+        <Card title="Выручка" action={byMonth("выручка по месяцам", "Выручка, ₸", "revenue")}>
           <Columns format={money} data={data.byMonth.map((m) => ({ label: label(m.month), value: m.revenue }))} />
         </Card>
-        <Card title={`Загруженность · ${data.load}% за период`}>
+        <Card title={`Загруженность · ${data.load}%`} action={byMonth("загруженность по месяцам", "Загруженность, %", "load")}>
           <Columns max={100} format={(n) => `${n}%`} data={data.byMonth.map((m) => ({ label: label(m.month), value: m.load }))} />
         </Card>
-        <Card title="Структура услуг">
+        <Card
+          title="Структура услуг"
+          action={
+            <ExportBtn
+              name={`${fullName(d)}, структура услуг`}
+              head={["Услуга", "Визиты", "Выручка, ₸"]}
+              rows={data.services.map((s) => [s.name, s.visits, s.revenue])}
+            />
+          }
+        >
           <Ranks
             data={data.services.map((s) => ({
               label: s.name,

@@ -86,7 +86,7 @@ function Dates({ range, today, onChange }: { range: Range; today: string; onChan
       –
       <DateInput aria-label="По дату" {...field} value={range.to} min={range.from} onChange={(to) => onChange({ to })} />
       {quick.map(([label, r]) => (
-        <Btn key={label} className="max-md:flex-1" variant={r.from === range.from && r.to === range.to ? "sec" : "white"} onClick={() => onChange(r)}>
+        <Btn key={label} className="max-md:flex-1" variant={r.from === range.from && r.to === range.to ? "pri" : "white"} onClick={() => onChange(r)}>
           {label}
         </Btn>
       ))}

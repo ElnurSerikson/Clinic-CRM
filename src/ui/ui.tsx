@@ -8,7 +8,6 @@ export const cx = (...c: (string | false | null | undefined)[]) => twMerge(c);
 
 const VARIANT = {
   pri: "bg-navy text-white hover:bg-navy-h",
-  sec: "bg-sec text-white hover:bg-sec-h",
   soft: "bg-soft text-navy hover:bg-navy-t",
   white: "bg-white text-navy hover:bg-navy-t",
   danger: "bg-red-t text-red-h hover:bg-[#fbdcdc]",
@@ -181,7 +180,7 @@ export function Segmented<K extends string>({
           onClick={() => onChange(k)}
           className={cx(
             "h-9 flex-1 rounded-full px-3.5 text-[13px] whitespace-nowrap transition",
-            k === value ? "bg-sec text-white" : "text-tx2 enabled:hover:bg-navy-t disabled:text-mut-2",
+            k === value ? "bg-navy text-white" : "text-tx2 enabled:hover:bg-navy-t disabled:text-mut-2",
           )}
         >
           {options[k]}
@@ -191,7 +190,7 @@ export function Segmented<K extends string>({
   );
 }
 
-/** Вкладки: серая плашка во всю ширину, вкладки делят её поровну, активная выделена капсулой. Четыре на телефоне встают в два ряда, чтобы все были видны. */
+/** Вкладки: отдельные капсулы поровну делят всю ширину, активная синяя, остальные цвета полей. Четыре на телефоне встают в два ряда, чтобы все были видны. */
 export function Tabs<K extends string>({
   tabs,
   value,
@@ -203,7 +202,7 @@ export function Tabs<K extends string>({
 }) {
   const keys = Object.keys(tabs) as K[];
   return (
-    <div role="tablist" className={cx("grid w-full flex-none gap-1 rounded-[24px] bg-plate p-1", keys.length > 3 ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3")}>
+    <div role="tablist" className={cx("grid w-full flex-none gap-2", keys.length > 3 ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3")}>
       {keys.map((k) => {
         const { label, icon: Icon } = tabs[k];
         return (
@@ -214,8 +213,8 @@ export function Tabs<K extends string>({
             aria-selected={k === value}
             onClick={() => onChange(k)}
             className={cx(
-              "inline-flex h-10 min-w-0 items-center justify-center gap-2 rounded-full px-1 whitespace-nowrap transition",
-              k === value ? "bg-sec text-white" : "hover:bg-white/60",
+              "inline-flex h-12 min-w-0 items-center justify-center gap-2 rounded-full px-1 whitespace-nowrap transition",
+              k === value ? "bg-navy text-white" : "bg-soft hover:bg-navy-t",
             )}
           >
             <Icon className="size-[17px] flex-none" />
@@ -315,15 +314,18 @@ export function Table({
   min = 760,
   lead,
   tail,
+  tight,
 }: {
   head: Head[];
   children: ReactNode;
   min?: number;
   lead?: ReactNode;
   tail?: boolean;
+  /** В узкой секции поля ячеек меньше: место достаётся длинным названиям услуг. */
+  tight?: boolean;
 }) {
   return (
-    <div className="-mx-2 overflow-x-auto px-2">
+    <div className={cx("-mx-2 overflow-x-auto px-2", tight && "@max-[700px]:[&_:is(td,th)]:px-2")}>
       <table className="w-full border-separate border-spacing-y-2" style={{ minWidth: min }}>
         <thead>
           <tr>
