@@ -165,7 +165,7 @@ export function CalendarGrid<K extends string>({
                   type="button"
                   aria-label={`Записать на ${time(s.start)}`}
                   onClick={() => onSlot(c.key, s.start)}
-                  className="absolute inset-x-0.5 rounded-lg text-xs leading-none text-transparent transition hover:bg-navy-t hover:text-navy focus-visible:bg-navy-t focus-visible:text-navy focus-visible:-outline-offset-2"
+                  className="absolute inset-x-0.5 rounded-lg text-xs leading-none text-transparent transition hover:bg-hov hover:text-navy focus-visible:bg-hov focus-visible:text-navy focus-visible:-outline-offset-2"
                   style={box(s)}
                 >
                   + {time(s.start)}

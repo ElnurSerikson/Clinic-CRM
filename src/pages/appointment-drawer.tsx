@@ -12,7 +12,7 @@ import { toast } from "../ui/toast";
 import { DurationSelect } from "../ui/duration-select";
 import { Options, Select } from "../ui/select";
 import { TimeInput } from "../ui/time-picker";
-import { Actions, Area, Btn, Field, Loading, MoneyInput, Note, Segmented, Tag, Toggle } from "../ui/ui";
+import { Actions, Area, Btn, Fact, Facts, Field, Group, Loading, MoneyInput, Note, Segmented, Tag, Toggle } from "../ui/ui";
 import { PatientBlock } from "./patient-block";
 
 type Rec = NonNullable<FunctionReturnType<typeof api.appointments.get>>;
@@ -291,22 +291,14 @@ function Form({ rec, target, doctors, onClose }: { rec: Rec | null; target: Targ
 function Payment({ rec, price, beforePay }: { rec: Rec; price: number; beforePay?: () => Promise<boolean> }) {
   const left = Math.max(0, price - rec.paid);
   return (
-    <section className="grid gap-3 rounded-in p-4 shadow-[inset_0_0_0_1px_var(--color-line-2)]">
-      <h3 className="text-[15px]">Оплата</h3>
-      <dl className="num grid gap-1">
-        {(
-          [
-            ["Стоимость услуги", price],
-            ["Оплачено", rec.paid],
-            ["Остаток к оплате", left],
-          ] as const
-        ).map(([k, v], i) => (
-          <div key={k} className={i === 2 ? "flex justify-between font-medium" : "flex justify-between"}>
-            <dt className={i === 2 ? "" : "text-mut"}>{k}</dt>
-            <dd>{money(v)}</dd>
-          </div>
-        ))}
-      </dl>
+    <Group label="Оплата" className="pt-1">
+      <Facts inner>
+        <Fact label="Стоимость">{money(price)}</Fact>
+        <Fact label="Оплачено">{money(rec.paid)}</Fact>
+        <Fact label="Остаток">
+          <b className="font-medium">{money(left)}</b>
+        </Fact>
+      </Facts>
       {rec.payments.map((p) => (
         <div key={p._id} className="flex items-center gap-3 rounded-fld bg-soft px-3.5 py-2.5">
           <span className="min-w-0 flex-1">
@@ -323,7 +315,7 @@ function Payment({ rec, price, beforePay }: { rec: Rec; price: number; beforePay
       ) : (
         price > 0 && <Note>Визит оплачен полностью</Note>
       )}
-    </section>
+    </Group>
   );
 }
 

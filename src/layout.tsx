@@ -110,7 +110,7 @@ export function Layout() {
               title={rail ? undefined : label}
               aria-expanded={!rail}
               onClick={toggle}
-              className="group/swap relative grid size-10 place-items-center rounded-full transition hover:bg-navy-t"
+              className="group/swap relative grid size-10 place-items-center rounded-full transition hover:bg-hov"
             >
               {rail ? (
                 <Swap icon={PanelLeftOpen}>
@@ -136,7 +136,7 @@ export function Layout() {
                 className={({ isActive }) =>
                   cx(
                     "flex h-10 items-center gap-3 overflow-hidden rounded-full px-[11px] whitespace-nowrap transition max-md:h-11",
-                    isActive ? "bg-navy text-white" : "hover:bg-navy-t",
+                    isActive ? "bg-navy text-white" : "hover:bg-hov",
                   )
                 }
               >
@@ -215,7 +215,7 @@ function Profile({ rail, onExpand, className }: { rail: boolean; onExpand: () =>
           type="button"
           aria-label={hover ? `Выйти: ${current.name}` : `Развернуть меню: ${current.name}`}
           onClick={hover ? signOut : onExpand}
-          className="group/swap relative grid size-9 place-items-center rounded-full transition hover:bg-navy-t"
+          className="group/swap relative grid size-9 place-items-center rounded-full transition hover:bg-hov"
         >
           <Swap icon={LogOut}>{avatar}</Swap>
         </button>
@@ -255,7 +255,7 @@ function SignIn() {
                 <button
                   type="button"
                   onClick={() => select(s._id)}
-                  className="group flex w-full items-center gap-3 rounded-in px-3 py-2 text-left transition hover:bg-navy-t"
+                  className="group flex w-full items-center gap-3 rounded-in px-3 py-2 text-left transition hover:bg-hov"
                 >
                   <Avatar name={s.name} src={s.photo} />
                   <span className="min-w-0">

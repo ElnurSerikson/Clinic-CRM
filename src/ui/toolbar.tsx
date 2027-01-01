@@ -31,7 +31,7 @@ export function PageHead({
   const size = slot ? "truncate text-[23px] tracking-[-.035em]" : "truncate text-[29px] tracking-[-.035em]";
   const head = back ? (
     <Link to={back} aria-label={`Назад: ${title}`} className="group mr-auto flex min-w-0 items-center gap-2.5">
-      <span className={cx("grid flex-none place-items-center rounded-full bg-white transition group-hover:bg-navy-t", slot ? "size-11" : "size-10")}>
+      <span className={cx("grid flex-none place-items-center rounded-full bg-white transition group-hover:bg-navy-l", slot ? "size-11" : "size-10")}>
         <ArrowLeft className="size-[18px]" />
       </span>
       <span className={cx("min-w-0 font-medium", size)}>{title}</span>
@@ -113,7 +113,7 @@ export function Chips<K extends string>({
           onClick={() => onChange(k)}
           className={cx(
             "h-9 rounded-full px-4 text-[13px] whitespace-nowrap transition max-md:h-[42px] max-md:px-1 max-[359px]:px-0 max-[359px]:text-xs max-[359px]:tracking-tight",
-            k === value ? "bg-navy text-white" : "bg-white text-tx2 hover:bg-navy-t",
+            k === value ? "bg-navy text-white" : "bg-white text-tx2 hover:bg-navy-l",
           )}
         >
           {options[k]}
@@ -235,7 +235,7 @@ export function Sort<K extends string>({
                   key={k}
                   className={cx(
                     "relative flex min-h-[50px] cursor-pointer items-center gap-3 rounded-fld px-4 py-2.5 leading-snug transition select-none has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-navy",
-                    d.key === k ? "bg-navy-t font-medium" : "bg-soft hover:bg-navy-t",
+                    d.key === k ? "bg-hov font-medium" : "bg-soft hover:bg-hov",
                   )}
                 >
                   <input

@@ -222,7 +222,7 @@ export function List({
           onClick={() => onPick(i)}
           className={cx(
             "flex min-h-10 cursor-pointer items-center gap-3 rounded-fld px-3 py-2 leading-snug",
-            i === active && "bg-navy-t",
+            i === active && "bg-hov",
             x.disabled && "cursor-default text-mut-2",
           )}
         >

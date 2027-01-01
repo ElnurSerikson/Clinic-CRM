@@ -80,7 +80,7 @@ export function PatientCreate({
                   key={m._id}
                   type="button"
                   onClick={() => onDone(m._id)}
-                  className="rounded-xl bg-white px-3 py-2 text-left hover:bg-navy-t"
+                  className="rounded-xl bg-white px-3 py-2 text-left hover:bg-hov"
                 >
                   <b className="block font-medium">{m.name}</b>
                   <span className="text-[12.5px] text-mut">

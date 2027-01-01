@@ -396,6 +396,9 @@ export const analytics = query({
       const s = serviceOfPayment.get(r.paymentId) ?? (await ctx.db.get(r.paymentId))!.serviceId;
       cell(s).revenue -= r.amount;
     }
+    const people = new Map(
+      (await Promise.all([...new Set(visited.map((a) => a.patientId))].map((x) => ctx.db.get(x)))).flatMap((p) => (p ? [[p._id, fullName(p)] as const] : [])),
+    );
     const revenue = revenueOf(() => true);
     const paidVisits = new Set(money.payments.map((p) => p.appointmentId)).size;
     return {
@@ -412,8 +415,14 @@ export const analytics = query({
       })),
       services: [...structure]
         .map(([sid, x]) => ({
+          _id: sid,
           name: services.find((s) => s._id === sid)?.name ?? "—",
           ...x,
+          // Визиты за период, последний первым.
+          times: visited
+            .filter((a) => a.serviceId === sid)
+            .sort((a, b) => b.date.localeCompare(a.date) || b.start - a.start)
+            .map((a) => ({ _id: a._id, date: a.date, start: a.start, price: a.price, patientId: a.patientId, patient: people.get(a.patientId) ?? "—" })),
         }))
         .sort((a, b) => b.visits - a.visits),
     };

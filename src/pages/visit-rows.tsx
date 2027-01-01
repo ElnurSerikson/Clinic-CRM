@@ -1,7 +1,9 @@
+import { type ReactNode, useState } from "react";
 import type { Id } from "../../convex/_generated/dataModel";
 import { dateShort, money, plural, time } from "../lib/format";
 import { ROWS, useMedia } from "../lib/hooks";
-import { Cell, cx, Empty, Line, Row, Table, VisitTag } from "../ui/ui";
+import { Drawer } from "../ui/overlay";
+import { Btn, Cell, cx, Empty, Fact, Facts, Line, Row, Table, VisitTag } from "../ui/ui";
 
 /** Строки визитов, платежей и услуг в одну линию и одной высоты. Остальное о строке — в дровере по нажатию. */
 export const LINE = "h-[52px] py-0 whitespace-nowrap";
@@ -76,28 +78,77 @@ export function VisitTable<V extends VisitRow>({ rows, head, who, onOpen }: { ro
 }
 
 /** Услуги с количеством и суммой: «Полученные» у пациента, «Оказанные» у врача. */
-export function ServiceSums({ rows, sum }: { rows: { name: string; count: number; sum: number }[]; sum: string }) {
+export function ServiceSums({ rows, sum, onOpen }: { rows: { name: string; count: number; sum: number; last?: string }[]; sum: string; onOpen?: (name: string) => void }) {
   const cards = !useMedia(ROWS);
+  const dated = rows.some((s) => s.last);
   if (!rows.length) return <Empty title="Услуг нет" />;
   if (cards)
     return (
       <ul className="grid grid-cols-1 gap-2">
         {rows.map((s) => (
-          <Line key={s.name} title={s.name} note={plural(s.count, "раз", "раза", "раз")} right={money(s.sum)} />
+          <Line key={s.name} title={s.name} note={plural(s.count, "раз", "раза", "раз") + (s.last ? ` · ${dateShort(s.last)}` : "")} right={money(s.sum)} onClick={onOpen && (() => onOpen(s.name))} />
         ))}
       </ul>
     );
   return (
-    <Table head={["Кол-во", sum, "Услуга"]} min={0} tight>
+    <Table head={["Кол-во", sum, ...(dated ? ["Последний визит"] : []), "Услуга"]} min={0} tight>
       {rows.map((s) => (
-        <Row key={s.name}>
-          <Cell className={cx(LINE, "num")}>{s.count}</Cell>
+        <Row key={s.name} onClick={onOpen && (() => onOpen(s.name))}>
+          <Cell className={cx(LINE, "num")}>{onOpen ? <button type="button" aria-label={`${s.name}: подробнее`}>{s.count}</button> : s.count}</Cell>
           <Cell className={cx(LINE, "num")}>{money(s.sum)}</Cell>
+          {dated && <Cell className={cx(LINE, "num")}>{dateShort(s.last)}</Cell>}
           <Cell className={FILL}>
             <span className="line-clamp-2">{s.name}</span>
           </Cell>
         </Row>
       ))}
     </Table>
+  );
+}
+
+/** Услуга подробно: сводка (children — деньги, у пациента и врача они разные) и каждый визит. who — врач у пациента, пациент у врача. */
+export function ServiceDrawer({
+  name,
+  count,
+  countLabel,
+  times,
+  children,
+  onClose,
+}: {
+  name: string;
+  count: number;
+  countLabel: string;
+  times: { _id: string; date: string; start: number; price: number; who: string }[];
+  children: ReactNode;
+  onClose: () => void;
+}) {
+  const [all, setAll] = useState(false);
+  const shown = all ? times : times.slice(0, 10);
+  return (
+    <Drawer title="Услуга" onClose={onClose}>
+      <Facts>
+        <Fact label="Название">{name}</Fact>
+        <Fact label={countLabel}>{plural(count, "раз", "раза", "раз")}</Fact>
+        {children}
+      </Facts>
+      {shown.length > 0 && (
+        <div className="grid gap-1.5">
+          <span className="text-[13px] text-tx2">Визиты</span>
+          <Facts>
+            {shown.map((v) => (
+              <Fact key={v._id} label={`${dateShort(v.date)}, ${time(v.start)}`}>
+                {v.who}
+                <span className="block text-mut">{money(v.price)}</span>
+              </Fact>
+            ))}
+          </Facts>
+          {shown.length < times.length && (
+            <Btn variant="soft" className="mt-1.5" onClick={() => setAll(true)}>
+              Показать все визиты: {times.length}
+            </Btn>
+          )}
+        </div>
+      )}
+    </Drawer>
   );
 }

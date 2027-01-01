@@ -173,7 +173,7 @@ export function ServicesPage() {
                   <li
                     key={s._id}
                     onClick={() => setOpen(s)}
-                    className={cx("cursor-pointer rounded-in pt-2 pb-3 transition", sel.has(s._id) ? "bg-navy-t" : "bg-soft")}
+                    className={cx("cursor-pointer rounded-in pt-2 pb-3 transition", sel.has(s._id) ? "bg-hov" : "bg-soft")}
                   >
                     <div className="flex items-center pr-1.5">
                       {check(s)}

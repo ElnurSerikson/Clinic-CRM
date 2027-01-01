@@ -13,7 +13,7 @@ import { DateInput } from "../ui/date-picker";
 import { Drawer } from "../ui/overlay";
 import { Filters, PageHead, SearchBox } from "../ui/toolbar";
 import { Options, Select } from "../ui/select";
-import { Area, Btn, Card, Cell, Empty, Field, Info, Input, Loading, MoneyInput, Row, Table, Tabs, Tag } from "../ui/ui";
+import { Area, Btn, Card, Cell, Empty, Fact, Facts, Field, Group, Input, Loading, MoneyInput, Row, Table, Tabs } from "../ui/ui";
 import { CategoriesDrawer } from "./categories";
 
 const TABS = {
@@ -228,53 +228,47 @@ function IncomeDrawer({ r, onClose }: { r: Income; onClose: () => void }) {
         )
       }
     >
-      <dl className="grid gap-3">
-        <Info label={isRefund ? "Дата и время возврата" : "Дата и время оплаты"}>{dateTime(r.at)}</Info>
-        <Info label="Пациент">
+      <Facts>
+        <Fact label="Пациент">
           <Link to={`/patients/${r.patientId}?tab=finance`} className="underline underline-offset-4">
             {r.patient}
           </Link>
-        </Info>
-        <Info label="Врач">{r.doctor}</Info>
-        <Info label="Услуга">{r.service}</Info>
-        <Info label={isRefund ? "Сумма возврата" : "Фактическая сумма оплаты"}>
-          <b className="num text-xl font-medium">{money(Math.abs(r.amount))}</b>
-        </Info>
-        <Info label="Способ оплаты">{METHOD[r.method]}</Info>
-        <Info label={isRefund ? "Сотрудник, оформивший возврат" : "Сотрудник, принявший оплату"}>{r.staff}</Info>
-        <Info label={isRefund ? "Причина возврата" : "Комментарий"}>{r.comment}</Info>
+        </Fact>
+        <Fact label="Услуга">{r.service}</Fact>
+        <Fact label="Врач">{r.doctor}</Fact>
+        <Fact label={isRefund ? "Дата возврата" : "Дата оплаты"}>{dateTime(r.at)}</Fact>
+        <Fact label="Сумма">{isRefund ? <span className="text-red-h">{money(-Math.abs(r.amount))}</span> : money(r.amount)}</Fact>
+        <Fact label="Способ">{METHOD[r.method]}</Fact>
+        <Fact label="Сотрудник">{r.staff}</Fact>
+        {r.comment && <Fact label={isRefund ? "Причина" : "Комментарий"}>{r.comment}</Fact>}
         {isRefund ? (
-          <Info label="Исходный платёж">
+          <Fact label="Платёж">
             {money(r.paymentAmount)}, {dateTime(r.paidAt)}
-          </Info>
+          </Fact>
         ) : (
-          r.refunded > 0 && (
-            <div>
-              <Tag tone="info">Возвращено {money(r.refunded)}</Tag>
-            </div>
-          )
+          r.refunded > 0 && <Fact label="Возвращено">{money(r.refunded)}</Fact>
         )}
-      </dl>
+      </Facts>
       {refunding && (
         <form
           id="refund"
-          className="grid gap-3 rounded-in p-4 shadow-[inset_0_0_0_1px_var(--color-line-2)]"
           onSubmit={(e) => {
             e.preventDefault();
             submit();
           }}
         >
-          <h3 className="text-[15px]">Возврат</h3>
-          <Field label="Сумма возврата" hint={`Можно вернуть до ${money(rest)}`}>
-            <MoneyInput required placeholder="Вся сумма или часть" value={amount} onChange={setAmount} />
-          </Field>
-          <Field label="Причина возврата">
-            <Area required placeholder="Например, пациент отказался от процедуры" value={reason} onChange={(e) => setReason(e.target.value)} />
-          </Field>
-          <p className="text-[13px] text-mut">
-            CRM только учитывает возврат, деньги нужно вернуть пациенту отдельно. Если услуга оказана, а её стоимость не снижена, сумма
-            возврата станет долгом: после возврата измените стоимость визита в записи.
-          </p>
+          <Group label="Возврат">
+            <Field label="Сумма возврата" hint={`Можно вернуть до ${money(rest)}`}>
+              <MoneyInput required placeholder="Вся сумма или часть" value={amount} onChange={setAmount} />
+            </Field>
+            <Field label="Причина возврата">
+              <Area required placeholder="Например, пациент отказался от процедуры" value={reason} onChange={(e) => setReason(e.target.value)} />
+            </Field>
+            <p className="text-[13px] text-mut">
+              CRM только учитывает возврат, деньги нужно вернуть пациенту отдельно. Если услуга оказана, а её стоимость не снижена, сумма
+              возврата станет долгом: после возврата измените стоимость визита в записи.
+            </p>
+          </Group>
         </form>
       )}
     </Drawer>

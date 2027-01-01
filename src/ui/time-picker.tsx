@@ -109,7 +109,7 @@ export function TimeInput({
         aria-haspopup="listbox"
         aria-expanded={open}
         onClick={() => (open ? set(false) : show())}
-        className="absolute top-1/2 right-1 grid size-8 -translate-y-1/2 place-items-center rounded-full transition hover:bg-navy-t disabled:pointer-events-none disabled:text-mut-2"
+        className="absolute top-1/2 right-1 grid size-8 -translate-y-1/2 place-items-center rounded-full transition hover:bg-hov disabled:pointer-events-none disabled:text-mut-2"
       >
         <Clock className="size-[17px]" />
       </button>

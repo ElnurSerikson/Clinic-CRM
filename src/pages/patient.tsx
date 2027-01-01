@@ -18,13 +18,13 @@ import { Drawer } from "../ui/overlay";
 import { SaveError, SaveStatus } from "../ui/save-status";
 import { PageHead } from "../ui/toolbar";
 import { Options, Select } from "../ui/select";
-import { Area, Btn, Card, Cell, Empty, Field, Info, Input, Kpi, Line, Loading, Note, Row, Table, Tabs, Tag, cx } from "../ui/ui";
+import { Area, Btn, Card, Cell, Empty, Fact, Facts, Field, Input, Kpi, Line, Loading, Note, Row, Table, Tabs, Tag, cx } from "../ui/ui";
 import { AppointmentDrawer, PayForm, type Target } from "./appointment-drawer";
 import { BirthField, checkPerson, ContactFields, fromForm, IinField, NameFields, SexField, toForm, type PersonForm } from "./person-fields";
 import { DetailLayout } from "./detail-layout";
 import { PersonCard } from "./person-card";
 import { PersonPhoto } from "./person-photo";
-import { FILL, LINE, ServiceSums, splitVisits, statusText, VisitTable } from "./visit-rows";
+import { FILL, LINE, ServiceDrawer, ServiceSums, splitVisits, statusText, VisitTable } from "./visit-rows";
 
 const TABS = {
   card: { label: "Медкарта", icon: FileHeart },
@@ -168,7 +168,7 @@ const DOCUMENT_HINT = {
 const DOCUMENT = { analysis: "Анализ", exam: "Обследование", image: "Снимок", other: "Другое" };
 
 type Med = FunctionReturnType<typeof api.patients.medcard>;
-const ITEM = "w-full rounded-in bg-soft px-4 py-3 text-left transition hover:bg-navy-t";
+const ITEM = "w-full rounded-in bg-soft px-4 py-3 text-left transition hover:bg-hov";
 
 function MedCard({ p, today }: { p: Patient; today: string }) {
   const data = useQuery(api.patients.medcard, { id: p._id });
@@ -283,7 +283,7 @@ function DocumentRow({ x }: { x: Med["documents"][number] }) {
           rel="noreferrer"
           aria-label={`Открыть файл: ${x.name}`}
           title="Открыть файл"
-          className="grid size-10 flex-none place-items-center rounded-full bg-white transition hover:bg-navy-t"
+          className="grid size-10 flex-none place-items-center rounded-full bg-white transition hover:bg-hov"
         >
           <Paperclip className="size-[18px]" />
         </a>
@@ -604,32 +604,28 @@ function Finance({ p, visits }: { p: Patient; visits: Visit[] }) {
       </Card>
       {visit && (
         <Drawer title={op?.kind === "refund" ? "Возврат" : "Оплата"} onClose={() => setOpen(null)}>
-          <dl className="grid grid-cols-2 gap-3">
-            <Info label="Услуга">{visit.service}</Info>
-            <Info label="Врач">{visit.doctor}</Info>
-            <Info label="Визит">{visitAt(visit)}</Info>
-            <Info label="Стоимость">{money(visit.price)}</Info>
+          <Facts>
+            <Fact label="Услуга">{visit.service}</Fact>
+            <Fact label="Врач">{visit.doctor}</Fact>
+            <Fact label="Визит">{visitAt(visit)}</Fact>
+            <Fact label="Стоимость">{money(visit.price)}</Fact>
             {op ? (
               <>
-                <Info label={op.kind === "refund" ? "Дата возврата" : "Дата оплаты"}>{dateTime(op.at)}</Info>
-                <Info label="Сумма">{sum(op)}</Info>
-                <Info label="Способ">{METHOD[op.method]}</Info>
-                <Info label="Сотрудник">{op.staff}</Info>
-                {op.comment && (
-                  <div className="col-span-2">
-                    <Info label={op.kind === "refund" ? "Причина возврата" : "Комментарий"}>{op.comment}</Info>
-                  </div>
-                )}
+                <Fact label={op.kind === "refund" ? "Дата возврата" : "Дата оплаты"}>{dateTime(op.at)}</Fact>
+                <Fact label="Сумма">{op.kind === "refund" ? <span className="text-red-h">{money(-op.amount)}</span> : money(op.amount)}</Fact>
+                <Fact label="Способ">{METHOD[op.method]}</Fact>
+                <Fact label="Сотрудник">{op.staff}</Fact>
+                {op.comment && <Fact label={op.kind === "refund" ? "Причина" : "Комментарий"}>{op.comment}</Fact>}
               </>
             ) : (
               <>
-                <Info label="Оплачено">{money(visit.paid)}</Info>
-                <Info label="Долг">
+                <Fact label="Оплачено">{money(visit.paid)}</Fact>
+                <Fact label="Долг">
                   <span className="text-red-h">{money(visit.left)}</span>
-                </Info>
+                </Fact>
               </>
             )}
-          </dl>
+          </Facts>
           {due && <PayForm key={due.left} id={due._id} left={due.left} />}
         </Drawer>
       )}
@@ -641,6 +637,7 @@ function Finance({ p, visits }: { p: Patient; visits: Visit[] }) {
 
 function Analytics({ p, visits, today }: { p: Patient; visits: Visit[]; today: string }) {
   const { stats } = p;
+  const [openName, setOpen] = useState<string | null>(null);
   const done = visits.filter((v) => !v.cancelled && v.status === "visited");
   const paidVisits = visits.filter((v) => v.paid > 0).length;
   const months = Array.from({ length: 6 }, (_, i) => {
@@ -650,12 +647,16 @@ function Analytics({ p, visits, today }: { p: Patient; visits: Visit[]; today: s
   });
   const ops = visits.flatMap((v) => v.operations);
   /** Сумма — согласованная стоимость оказанных услуг, как в «Финансах», а не поступившие оплаты. */
-  const byService = new Map<string, { name: string; count: number; sum: number }>();
-  for (const v of visits.filter((v) => !v.cancelled && v.rendered)) {
-    const s = byService.get(v.service) ?? { name: v.service, count: 0, sum: 0 };
-    byService.set(v.service, { ...s, count: s.count + 1, sum: s.sum + v.price });
+  const byService = new Map<string, { name: string; count: number; sum: number; last: string }>();
+  const rendered = visits.filter((v) => !v.cancelled && v.rendered);
+  for (const v of rendered) {
+    const s = byService.get(v.service) ?? { name: v.service, count: 0, sum: 0, last: v.date };
+    byService.set(v.service, { ...s, count: s.count + 1, sum: s.sum + v.price, last: v.date > s.last ? v.date : s.last });
   }
   const services = [...byService.values()].sort((a, b) => b.count - a.count || b.sum - a.sum);
+  const service = byService.get(openName ?? "");
+  const times = splitVisits(rendered.filter((v) => v.service === openName), today).past;
+  const left = times.reduce((s, v) => s + v.left, 0);
   const visitsBy = months.map((m) => done.filter((v) => v.date.startsWith(m)).length);
   const paidBy = months.map((m) =>
     ops.filter((o) => clinicNow(o.at).date.startsWith(m)).reduce((s, o) => s + (o.kind === "refund" ? -o.amount : o.amount), 0),
@@ -693,10 +694,21 @@ function Analytics({ p, visits, today }: { p: Patient; visits: Visit[]; today: s
       </div>
       <Card
         title="Полученные услуги"
-        action={<ExportBtn name={`${fullName(p)}, полученные услуги`} head={["Услуга", "Количество", "Сумма, ₸"]} rows={services.map((s) => [s.name, s.count, s.sum])} />}
+        action={<ExportBtn name={`${fullName(p)}, полученные услуги`} head={["Услуга", "Количество", "Сумма, ₸", "Последний визит"]} rows={services.map((s) => [s.name, s.count, s.sum, stamp(s.last)])} />}
       >
-        <ServiceSums rows={services} sum="Сумма" />
+        <ServiceSums rows={services} sum="Сумма" onOpen={setOpen} />
       </Card>
+      {service && (
+        <ServiceDrawer name={service.name} count={service.count} countLabel="Получена" times={times.map((v) => ({ ...v, who: v.doctor }))} onClose={() => setOpen(null)}>
+          <Fact label="Сумма">{money(service.sum)}</Fact>
+          <Fact label="Оплачено">{money(times.reduce((s, v) => s + v.paid, 0))}</Fact>
+          {left > 0 && (
+            <Fact label="Долг">
+              <span className="text-red-h">{money(left)}</span>
+            </Fact>
+          )}
+        </ServiceDrawer>
+      )}
     </>
   );
 }

@@ -8,10 +8,10 @@ export const cx = (...c: (string | false | null | undefined)[]) => twMerge(c);
 
 const VARIANT = {
   pri: "bg-navy text-white hover:bg-navy-h",
-  soft: "bg-soft text-navy hover:bg-navy-t",
-  white: "bg-white text-navy hover:bg-navy-t",
+  soft: "bg-soft text-navy hover:bg-hov",
+  white: "bg-white text-navy hover:bg-navy-l",
   danger: "bg-red-t text-red-h hover:bg-[#fbdcdc]",
-  ghost: "text-navy hover:bg-navy-t",
+  ghost: "text-navy hover:bg-hov",
 };
 type BtnProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: keyof typeof VARIANT;
@@ -59,8 +59,8 @@ export function IconBtn({
       title={label}
       {...p}
       className={cx(
-        "grid size-10 flex-none place-items-center rounded-full transition hover:bg-navy-t disabled:text-mut-2",
-        className ?? "bg-white",
+        "grid size-10 flex-none place-items-center rounded-full transition hover:bg-hov disabled:text-mut-2",
+        className ?? "bg-white hover:bg-navy-l",
       )}
     >
       <Icon className="size-[18px]" />
@@ -87,6 +87,14 @@ export function Field({
     </label>
   );
 }
+
+/** Блок в рамке внутри дровера. Название снаружи, над рамкой, как подпись у поля. */
+export const Group = ({ label, className, children }: { label: string; className?: string; children: ReactNode }) => (
+  <section aria-label={label} className="grid min-w-0 gap-1.5">
+    <span className="text-[13px] text-tx2">{label}</span>
+    <div className={cx("grid gap-3 rounded-in p-4 shadow-[inset_0_0_0_1px_var(--color-line-2)]", className)}>{children}</div>
+  </section>
+);
 
 export const INPUT =
   "w-full min-w-0 rounded-fld bg-soft px-4 shadow-[inset_0_0_0_1px_transparent] transition placeholder:text-mut hover:shadow-[inset_0_0_0_1px_var(--color-line-2)] focus:bg-white focus:shadow-[inset_0_0_0_1.5px_var(--color-navy)] focus-visible:outline-none disabled:bg-grey disabled:text-mut";
@@ -170,7 +178,7 @@ export function Segmented<K extends string>({
   disabled?: (k: K) => boolean;
 }) {
   return (
-    <div role="group" aria-label={label} className="no-bar flex max-w-full gap-1 overflow-x-auto rounded-full bg-soft p-1">
+    <div role="group" aria-label={label} className="no-bar flex max-w-full gap-1.5 overflow-x-auto">
       {(Object.keys(options) as K[]).map((k) => (
         <button
           key={k}
@@ -179,8 +187,8 @@ export function Segmented<K extends string>({
           disabled={disabled?.(k)}
           onClick={() => onChange(k)}
           className={cx(
-            "h-9 flex-1 rounded-full px-3.5 text-[13px] whitespace-nowrap transition",
-            k === value ? "bg-navy text-white" : "text-tx2 enabled:hover:bg-navy-t disabled:text-mut-2",
+            "h-11 flex-1 rounded-full px-2 text-[13px] whitespace-nowrap transition focus-visible:-outline-offset-2 md:px-3.5",
+            k === value ? "bg-navy text-white" : "bg-soft text-tx2 enabled:hover:bg-navy-l disabled:text-mut-2",
           )}
         >
           {options[k]}
@@ -214,7 +222,7 @@ export function Tabs<K extends string>({
             onClick={() => onChange(k)}
             className={cx(
               "inline-flex h-12 min-w-0 items-center justify-center gap-2 rounded-full px-1 whitespace-nowrap transition",
-              k === value ? "bg-navy text-white" : "bg-soft hover:bg-navy-t",
+              k === value ? "bg-navy text-white" : "bg-soft hover:bg-navy-l",
             )}
           >
             <Icon className="size-[17px] flex-none" />
@@ -230,6 +238,8 @@ const TONE = {
   plain: "bg-white text-tx2",
   soft: "bg-soft text-tx2",
   booked: "bg-navy-3 text-navy",
+  /* Темнее цвета наведения: на голубой карточке бейдж виден и не перекрашивается. */
+  on: "bg-navy-3 text-navy",
   ok: "bg-navy-l text-navy",
   info: "bg-navy-t text-navy-2",
   bad: "bg-red-t text-red-h",
@@ -265,8 +275,8 @@ export function Card({
   return (
     <section className={cx("min-w-0 rounded-card bg-white p-5", className)}>
       {title && (
-        <div className="mb-4 flex min-h-9 flex-wrap items-center gap-2">
-          <h2 className="mr-auto text-[17px]">{title}</h2>
+        <div className="mb-4 flex flex-wrap items-center gap-2 border-b border-line pb-3.5 *:min-h-9 has-[+.overflow-x-auto]:mb-1.5">
+          <h2 className="mr-auto flex items-center text-[17px]">{title}</h2>
           {action}
         </div>
       )}
@@ -362,7 +372,7 @@ export const Row = ({ onClick, on, children }: { onClick?: () => void; on?: bool
 export const Cell = ({ right, className, children }: { right?: boolean; className?: string; children: ReactNode }) => (
   <td
     className={cx(
-      "bg-soft px-3.5 py-2.5 transition first:rounded-l-in last:rounded-r-in group-hover:bg-navy-t group-data-on:bg-navy-t",
+      "bg-soft px-3.5 py-2.5 transition first:rounded-l-in last:rounded-r-in group-hover:bg-hov group-data-on:bg-hov",
       right && "num text-right whitespace-nowrap",
       className,
     )}
@@ -394,7 +404,7 @@ export const Line = ({
   side?: ReactNode;
   onClick?: () => void;
 }) => (
-  <li onClick={onClick} className={cx("flex items-center gap-3 rounded-in bg-soft px-3.5 py-2.5", !!side && "pr-2", onClick && "cursor-pointer transition hover:bg-navy-t")}>
+  <li onClick={onClick} className={cx("flex items-center gap-3 rounded-in bg-soft px-3.5 py-2.5", !!side && "pr-2", onClick && "cursor-pointer transition hover:bg-hov")}>
     {lead}
     <div className="min-w-0 flex-1">
       {onClick ? (
@@ -417,10 +427,15 @@ export const Line = ({
   </li>
 );
 
-export const Info = ({ label, children }: { label: string; children: ReactNode }) => (
-  <div className="min-w-0">
-    <dt className="text-[13px] text-mut">{label}</dt>
-    <dd className="break-words">{children || "—"}</dd>
+/** Данные только для чтения в дроверах: слева название, справа значение, между строками тонкие линии. inner — внутри блока, у которого уже есть своя рамка. */
+export const Facts = ({ inner, children }: { inner?: boolean; children: ReactNode }) => (
+  <dl className={cx("divide-y divide-line", inner ? "border-y border-line first:border-t-0" : "rounded-in border border-line px-4 py-1")}>{children}</dl>
+);
+
+export const Fact = ({ label, children }: { label: string; children: ReactNode }) => (
+  <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-4 py-2.5">
+    <dt className="text-mut">{label}</dt>
+    <dd className="num min-w-0 break-words">{children || "—"}</dd>
   </div>
 );
 
@@ -438,7 +453,7 @@ export const Note = ({ tone = "info", children }: { tone?: "info" | "bad"; child
 );
 
 export const ClearX = ({ onClick, label }: { onClick: () => void; label: string }) => (
-  <button type="button" aria-label={label} title={label} onClick={onClick} className="grid size-7 flex-none place-items-center rounded-full text-mut hover:bg-navy-t">
+  <button type="button" aria-label={label} title={label} onClick={onClick} className="grid size-7 flex-none place-items-center rounded-full text-mut hover:bg-hov">
     <X className="size-4" />
   </button>
 );

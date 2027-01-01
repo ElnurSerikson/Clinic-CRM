@@ -213,7 +213,7 @@ function MenuList({
           role="menuitem"
           disabled={a.disabled}
           onClick={() => onPick(a)}
-          className="flex min-h-11 w-full items-center gap-3 rounded-fld px-3 text-left enabled:hover:bg-navy-t focus-visible:bg-navy-t disabled:text-mut-2 focus-visible:outline-none"
+          className="flex min-h-11 w-full items-center gap-3 rounded-fld px-3 text-left enabled:hover:bg-hov focus-visible:bg-hov disabled:text-mut-2 focus-visible:outline-none"
         >
           <a.icon className="size-[18px] flex-none" />
           {a.label}
@@ -288,7 +288,7 @@ export function Pagination({
       title={label}
       disabled={to < 1 || to > pages}
       onClick={() => go(to)}
-      className={cx(item, "bg-soft hover:bg-navy-t disabled:bg-transparent disabled:text-mut-2")}
+      className={cx(item, "bg-soft hover:bg-hov disabled:bg-transparent disabled:text-mut-2")}
     >
       <Icon className="size-[18px]" />
     </button>
@@ -318,7 +318,7 @@ export function Pagination({
                     aria-label={`Страница ${n}`}
                     aria-current={n === page ? "page" : undefined}
                     onClick={() => n !== page && go(n)}
-                    className={cx(item, n === page ? "bg-navy text-white" : "hover:bg-navy-t")}
+                    className={cx(item, n === page ? "bg-navy text-white" : "hover:bg-hov")}
                   >
                     {n}
                   </button>

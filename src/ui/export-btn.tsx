@@ -7,7 +7,7 @@ export const stamp = (date: string, minute = 0) => new Date(Date.parse(`${date}T
 
 type Value = string | number | Date | undefined;
 
-/** «Экспорт» в шапке секции: сохраняет её таблицу файлом Excel. Библиотека грузится только по нажатию. */
+/** «Экспорт» в шапке секции: сохраняет её таблицу файлом Excel. Дата без времени пишется без «00:00». Библиотека грузится только по нажатию. */
 export function ExportBtn({ name, head, rows }: { name: string; head: string[]; rows: Value[][] }) {
   const { busy, run } = useAction();
   const save = async () => {
@@ -16,7 +16,7 @@ export function ExportBtn({ name, head, rows }: { name: string; head: string[]; 
     await write(
       [
         head.map((value) => ({ value, fontWeight: "bold" as const })),
-        ...rows.map((r) => r.map((v) => (v === undefined || v === "" ? null : v instanceof Date ? { value: v, format: "dd.mm.yyyy hh:mm" } : { value: v }))),
+        ...rows.map((r) => r.map((v) => (v === undefined || v === "" ? null : v instanceof Date ? { value: v, format: v.getTime() % 86_400_000 ? "dd.mm.yyyy hh:mm" : "dd.mm.yyyy" } : { value: v }))),
       ],
       { columns: head.map((_, i) => ({ width: width(i) })), stickyRowsCount: 1 },
     ).toFile(`${name.replace(/[\\/:*?"<>|]/g, " ")}.xlsx`);

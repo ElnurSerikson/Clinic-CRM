@@ -11,7 +11,7 @@ const YEARS = 20;
 /** Плитка календаря: выбранная и сегодняшняя выделены. */
 const tile = (on: boolean, now: boolean) =>
   cx(
-    "grid place-items-center rounded-full transition hover:bg-navy-t disabled:pointer-events-none disabled:text-grey",
+    "grid place-items-center rounded-full transition hover:bg-hov disabled:pointer-events-none disabled:text-grey",
     now && "bg-navy-t font-medium",
     on && "bg-navy font-medium text-white hover:bg-navy-h",
   );
@@ -41,7 +41,7 @@ export function DateChip({ value, onChange, className }: { value: string; onChan
           onClick={() => set(!open)}
           className={cx(
             "flex h-10 w-full items-center gap-2 rounded-full px-3.5 transition md:gap-2.5",
-            open ? "bg-navy-t" : "bg-white hover:bg-navy-t",
+            open ? "bg-navy-l" : "bg-white hover:bg-navy-l",
           )}
         >
           <CalendarDays className="size-[18px] flex-none" />
@@ -143,7 +143,7 @@ export function DateInput({
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => set(!open)}
-        className="absolute top-1/2 right-1 grid size-8 -translate-y-1/2 place-items-center rounded-full transition hover:bg-navy-t disabled:pointer-events-none disabled:text-mut-2"
+        className="absolute top-1/2 right-1 grid size-8 -translate-y-1/2 place-items-center rounded-full transition hover:bg-hov disabled:pointer-events-none disabled:text-mut-2"
       >
         <CalendarDays className="size-[17px]" />
       </button>
@@ -272,7 +272,7 @@ function Calendar({
           title={nav.hint}
           aria-live="polite"
           onClick={() => show(view === "days" ? "years" : view === "months" ? "years" : "days")}
-          className="num mr-auto flex h-9 items-center gap-1.5 rounded-full px-3 text-[15px] font-medium transition hover:bg-navy-t"
+          className="num mr-auto flex h-9 items-center gap-1.5 rounded-full px-3 text-[15px] font-medium transition hover:bg-hov"
         >
           {nav.title}
           <ChevronDown className={cx("size-4 transition-transform", view === "years" && "rotate-180")} />

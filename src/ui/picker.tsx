@@ -24,7 +24,7 @@ export function Picker<Id extends string>({
         {rows.map((i) => {
           const on = selected.includes(i.id);
           return (
-            <label key={i.id} className={cx("flex min-h-10 items-center gap-3 rounded-xl px-3 py-1.5", on ? "bg-navy-t" : "hover:bg-soft")}>
+            <label key={i.id} className={cx("flex min-h-10 items-center gap-3 rounded-xl px-3 py-1.5", on ? "bg-hov" : "hover:bg-hov")}>
               <input
                 type="checkbox"
                 checked={on}

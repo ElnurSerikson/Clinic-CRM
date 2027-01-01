@@ -187,10 +187,10 @@ export function DoctorsPage() {
                 key={d._id}
                 data-on={sel.has(d._id) || undefined}
                 onClick={() => open(d)}
-                className="group @container relative cursor-pointer rounded-card bg-white transition hover:bg-navy-t data-on:bg-navy-t"
+                className="group @container relative cursor-pointer rounded-card bg-white transition hover:bg-navy-l data-on:bg-navy-l"
               >
                 <div className="flex items-center gap-3.5 p-[18px] @min-[330px]:gap-5 @min-[330px]:p-6">
-                  <Avatar name={d.name} src={d.photo} size="size-24 text-2xl @min-[330px]:size-[104px] @min-[330px]:text-[26px]" />
+                  <Avatar name={d.name} src={d.photo} size="size-24 text-2xl [&>span]:group-hover:bg-hov [&>span]:group-data-on:bg-hov @min-[330px]:size-[104px] @min-[330px]:text-[26px]" />
                   <div className="min-w-0 flex-1">
                     <Link
                       to={`/doctors/${d._id}`}
@@ -205,10 +205,10 @@ export function DoctorsPage() {
                       <span className="block truncate pr-7">{last}</span>
                       <span className="block truncate">{rest}</span>
                     </Link>
-                    <p className="mt-0.5 truncate leading-5 text-mut">{d.specialization}</p>
+                    <p className="mt-0.5 truncate leading-5 text-mut group-hover:text-tx2 group-data-on:text-tx2">{d.specialization}</p>
                     <div className="mt-2 flex flex-wrap gap-1.5 @min-[330px]:mt-3.5 [&>span]:px-2.5">
                       <Tag tone="soft">{d.serviceIds.length ? plural(d.serviceIds.length, "услуга", "услуги", "услуг") : "Нет услуг"}</Tag>
-                      <Tag tone={d.active ? "ok" : "soft"}>{d.active ? "Активен" : "Неактивен"}</Tag>
+                      <Tag tone={d.active ? "on" : "soft"}>{d.active ? "Активен" : "Неактивен"}</Tag>
                     </div>
                   </div>
                 </div>

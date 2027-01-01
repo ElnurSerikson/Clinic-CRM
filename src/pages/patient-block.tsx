@@ -6,7 +6,7 @@ import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { dateShort, phone, plural, SEX } from "../lib/format";
 import { useLast } from "../lib/hooks";
-import { Avatar, Btn, Info, Input } from "../ui/ui";
+import { Avatar, Btn, Input, Fact, Facts } from "../ui/ui";
 import { PatientCreate } from "./patient-create";
 
 /** Блок «Пациент» дровера: поиск → регистрация → выбранный пациент. */
@@ -26,11 +26,11 @@ export function PatientBlock({
 
   if (value)
     return (
-      <div className="grid gap-3 rounded-in bg-navy-t p-4">
+      <div className="grid gap-3 rounded-in p-4 shadow-[inset_0_0_0_1px_var(--color-line-2)]">
         {chosen ? (
           <div className="grid animate-[shade-in_.25s_ease-out] gap-3">
             <div className="flex items-center gap-3">
-              <Avatar name={chosen.name} src={chosen.photo} size="size-10 text-[13px] [&>*]:bg-white" />
+              <Avatar name={chosen.name} src={chosen.photo} size="size-10 text-[13px]" />
               <div className="min-w-0 flex-1">
                 <b className="font-medium">{chosen.name}</b>
                 <p className="text-[12.5px] text-mut">
@@ -38,23 +38,23 @@ export function PatientBlock({
                 </p>
               </div>
             </div>
-            <dl className="grid grid-cols-2 gap-x-3 gap-y-2">
-              <Info label="Дата рождения">{dateShort(chosen.birthDate)}</Info>
-              <Info label="Пол">{chosen.sex && SEX[chosen.sex]}</Info>
-              <Info label="Телефон">{phone(chosen.phone)}</Info>
-              <Info label="ИИН">{chosen.iin}</Info>
-            </dl>
+            <Facts inner>
+              <Fact label="Дата рождения">{dateShort(chosen.birthDate)}</Fact>
+              <Fact label="Пол">{chosen.sex && SEX[chosen.sex]}</Fact>
+              <Fact label="Телефон">{phone(chosen.phone)}</Fact>
+              <Fact label="ИИН">{chosen.iin}</Fact>
+            </Facts>
             <div className="flex flex-wrap gap-2">
               <Link
                 to={`/patients/${value}`}
                 target="_blank"
-                className="inline-flex h-9 items-center gap-2 rounded-full bg-white px-4 text-[13px] font-medium hover:bg-soft"
+                className="inline-flex h-9 items-center gap-2 rounded-full bg-soft px-4 text-[13px] font-medium hover:bg-hov"
               >
                 <FileHeart className="size-[17px]" />
                 Медкарта
               </Link>
               {!locked && (
-                <Btn sm variant="white" onClick={() => onChange(null)}>
+                <Btn sm variant="soft" onClick={() => onChange(null)}>
                   Выбрать другого
                 </Btn>
               )}
@@ -62,7 +62,7 @@ export function PatientBlock({
           </div>
         ) : (
           // Высота как у заполненной карточки, чтобы поля ниже не прыгали.
-          <div className="h-[189px]" />
+          <div className="h-[269px]" />
         )}
       </div>
     );
@@ -70,7 +70,6 @@ export function PatientBlock({
   if (mode === "create")
     return (
       <div className="rounded-in p-4 shadow-[inset_0_0_0_1px_var(--color-line-2)]">
-        <h3 className="mb-3 text-[15px]">Новый пациент</h3>
         <PatientCreate
           onDone={(id) => {
             setMode("search");
@@ -99,7 +98,7 @@ export function PatientBlock({
           key={p._id}
           type="button"
           onClick={() => onChange(p._id)}
-          className="group flex items-center gap-3 rounded-in bg-soft px-3 py-2 text-left hover:bg-navy-t"
+          className="group flex items-center gap-3 rounded-in bg-soft px-3 py-2 text-left hover:bg-hov"
         >
           <Avatar name={p.name} src={p.photo} />
           <span className="min-w-0">

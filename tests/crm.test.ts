@@ -172,6 +172,18 @@ describe("запись", () => {
     expect(r.visits.find((v) => v._id === cancelled)).toMatchObject({ cancelled: true, patient: "Тестов Пациент2" });
     expect(r.patients).toMatchObject([{ _id: patientId, visits: 2, last: addDays(today, -1) }]);
   });
+  test("в оказанных услугах врача видны состоявшиеся визиты, последний первым", async () => {
+    for (const [start, done] of [[600, true], [660, true], [720, false]] as const) {
+      const id = await t.mutation(api.appointments.create, booking({ start }));
+      if (done) await t.run((ctx) => ctx.db.patch(id, visited));
+    }
+    const { services } = await t.query(api.doctors.analytics, { id: doctorId, today, months: 3 });
+    expect(services).toMatchObject([{ name: "Консультация", visits: 2, revenue: 0 }]);
+    expect(services[0].times).toMatchObject([
+      { start: 660, price: 20000, patient: "Тестов Пациент1" },
+      { start: 600, price: 20000, patient: "Тестов Пациент1" },
+    ]);
+  });
   test("неактивного врача нет в расписании, даже если у него есть записи", async () => {
     await t.mutation(api.appointments.create, booking());
     expect(await t.query(api.appointments.day, { date: today })).toHaveLength(1);

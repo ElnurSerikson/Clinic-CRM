@@ -21,7 +21,7 @@ import { PageHead } from "../ui/toolbar";
 import { Options, Select } from "../ui/select";
 import { toast } from "../ui/toast";
 import { TimeInput } from "../ui/time-picker";
-import { Avatar, Btn, Card, Cell, Empty, Field, IconBtn, Input, Kpi, Line, Loading, Row, Segmented, Table, Tabs, Tag, cx } from "../ui/ui";
+import { Avatar, Btn, Card, Cell, Empty, Fact, Field, IconBtn, Input, Kpi, Line, Loading, Row, Segmented, Table, Tabs, Tag, cx } from "../ui/ui";
 import { AppointmentDrawer, type Target } from "./appointment-drawer";
 import { BookingsDialog, leavingText, type Booking } from "./bookings-dialog";
 import { checkDoctor, DoctorFields, fromDoctor, toDoctor, type DoctorDraft } from "./doctor-fields";
@@ -30,7 +30,7 @@ import { DetailLayout } from "./detail-layout";
 import { PersonCard } from "./person-card";
 import { PersonPhoto } from "./person-photo";
 import { BirthField, ContactFields, IinField, NameFields, SexField, type PersonForm } from "./person-fields";
-import { FILL, LINE, ServiceSums, splitVisits, statusText, VisitTable } from "./visit-rows";
+import { FILL, LINE, ServiceDrawer, ServiceSums, splitVisits, statusText, VisitTable } from "./visit-rows";
 
 type D = NonNullable<FunctionReturnType<typeof api.doctors.get>>;
 const TABS = {
@@ -601,9 +601,11 @@ function PatientLists({ d, data }: { d: D; data: FunctionReturnType<typeof api.d
 
 function Analytics({ d, today }: { d: D; today: string }) {
   const [months, setMonths] = useState<"3" | "6" | "12">("6");
+  const [openName, setOpen] = useState<string | null>(null);
   const data = useLast(useQuery(api.doctors.analytics, { id: d._id, today, months: Number(months) }));
   if (!data) return <Loading />;
   const label = (m: string) => month(m);
+  const service = data.services.find((s) => s.name === openName);
   const byMonth = (title: string, unit: string, key: "visits" | "revenue" | "load") => (
     <ExportBtn
       name={`${fullName(d)}, ${title}`}
@@ -613,7 +615,7 @@ function Analytics({ d, today }: { d: D; today: string }) {
   );
   return (
     <>
-      <div className="self-start justify-self-start rounded-full bg-white">
+      <div className="self-start justify-self-start">
         <Segmented label="Период" options={{ "3": "3 месяца", "6": "6 месяцев", "12": "Год" }} value={months} onChange={setMonths} />
       </div>
       {/* Деньги и визиты двумя рядами на всю ширину, как у пациента. */}
@@ -639,10 +641,17 @@ function Analytics({ d, today }: { d: D; today: string }) {
       </Card>
       <Card
         title="Оказанные услуги"
-        action={<ExportBtn name={`${fullName(d)}, оказанные услуги`} head={["Услуга", "Количество", "Выручка, ₸"]} rows={data.services.map((s) => [s.name, s.visits, s.revenue])} />}
+        action={<ExportBtn name={`${fullName(d)}, оказанные услуги`} head={["Услуга", "Количество", "Выручка, ₸", "Последний визит"]} rows={data.services.map((s) => [s.name, s.visits, s.revenue, s.times[0] && stamp(s.times[0].date)])} />}
       >
-        <ServiceSums rows={data.services.map((s) => ({ name: s.name, count: s.visits, sum: s.revenue }))} sum="Выручка" />
+        <ServiceSums rows={data.services.map((s) => ({ name: s.name, count: s.visits, sum: s.revenue, last: s.times[0]?.date }))} sum="Выручка" onOpen={setOpen} />
       </Card>
+      {service && (
+        <ServiceDrawer name={service.name} count={service.visits} countLabel="Оказана" times={service.times.map((v) => ({ ...v, who: v.patient }))} onClose={() => setOpen(null)}>
+          <Fact label="Пациенты">{new Set(service.times.map((v) => v.patientId)).size}</Fact>
+          <Fact label="Стоимость">{money(service.times.reduce((s, v) => s + v.price, 0))}</Fact>
+          <Fact label="Выручка">{money(service.revenue)}</Fact>
+        </ServiceDrawer>
+      )}
     </>
   );
 }
