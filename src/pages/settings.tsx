@@ -77,7 +77,7 @@ export function SettingsPage() {
             ))}
           </Table>
         ) : (
-          <Empty title={text ? "Никого не нашли" : "Сотрудников пока нет"} text={text ? "Измените запрос." : "Пригласите первого сотрудника: от его имени будут оформляться оплаты."} />
+          <Empty title={text ? "Ничего не нашли" : "Сотрудников нет"} />
         )}
       </Card>
       {open === "new" && <Invite list={list ?? []} onClose={() => setOpen(null)} />}

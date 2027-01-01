@@ -78,7 +78,7 @@ export function SchedulePage() {
             onOpen={(id) => open({ id })}
           />
         ) : (
-          <Empty title="Нет активных врачей" text="Добавьте врача в разделе «Врачи», чтобы вести расписание." />
+          <Empty title="Активных врачей нет" />
         )}
       </Card>
       {target && <AppointmentDrawer target={target} onClose={() => open(null)} />}

@@ -1,4 +1,4 @@
-import { Camera, X, type LucideIcon } from "lucide-react";
+import { X, type LucideIcon } from "lucide-react";
 import type { ButtonHTMLAttributes, ComponentProps, ReactNode } from "react";
 import { twMerge } from "tailwind-merge";
 import { num } from "../lib/format";
@@ -191,6 +191,7 @@ export function Segmented<K extends string>({
   );
 }
 
+/** Вкладки: серая плашка во всю ширину, вкладки делят её поровну, активная выделена капсулой. Четыре на телефоне встают в два ряда, чтобы все были видны. */
 export function Tabs<K extends string>({
   tabs,
   value,
@@ -200,9 +201,10 @@ export function Tabs<K extends string>({
   value: K;
   onChange: (k: K) => void;
 }) {
+  const keys = Object.keys(tabs) as K[];
   return (
-    <div role="tablist" className="no-bar flex max-w-full gap-0.5 self-start justify-self-start overflow-x-auto rounded-full bg-white p-1">
-      {(Object.keys(tabs) as K[]).map((k) => {
+    <div role="tablist" className={cx("grid w-full flex-none gap-1 rounded-[24px] bg-plate p-1", keys.length > 3 ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3")}>
+      {keys.map((k) => {
         const { label, icon: Icon } = tabs[k];
         return (
           <button
@@ -212,11 +214,11 @@ export function Tabs<K extends string>({
             aria-selected={k === value}
             onClick={() => onChange(k)}
             className={cx(
-              "inline-flex h-10 flex-none items-center gap-2 rounded-full px-4 transition",
-              k === value ? "bg-sec text-white" : "hover:bg-navy-t",
+              "inline-flex h-10 min-w-0 items-center justify-center gap-2 rounded-full px-1 whitespace-nowrap transition",
+              k === value ? "bg-sec text-white" : "hover:bg-white/60",
             )}
           >
-            <Icon className="size-[17px]" />
+            <Icon className="size-[17px] flex-none" />
             {label}
           </button>
         );
@@ -274,56 +276,23 @@ export function Card({
   );
 }
 
-export function Avatar({
-  name,
-  src,
-  size = "size-10 text-[13px]",
-  onPick,
-}: {
-  name: string;
-  src?: string | null;
-  size?: string;
-  onPick?: (f: File) => void;
-}) {
+export function Avatar({ name, src, size = "size-10 text-[13px]" }: { name: string; src?: string | null; size?: string }) {
   const initials = name.split(" ").slice(0, 2).map((w) => w[0]).join("");
-  const face = src ? (
-    <img src={src} alt="" className="size-full rounded-full object-cover" />
-  ) : (
-    <span className="grid size-full place-items-center rounded-full bg-navy-t font-medium transition group-hover:bg-navy-l group-data-on:bg-navy-l">{initials}</span>
-  );
-  if (!onPick)
-    return (
-      <span aria-hidden className={cx("block flex-none", size)}>
-        {face}
-      </span>
-    );
   return (
-    <label
-      title="Загрузить фото"
-      className={cx("relative block flex-none cursor-pointer rounded-full focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-navy", size)}
-    >
-      {face}
-      <span className="absolute right-0 bottom-0 grid size-8 place-items-center rounded-full bg-navy text-white">
-        <Camera className="size-4" />
-      </span>
-      <input
-        type="file"
-        accept="image/*"
-        aria-label="Загрузить фото"
-        className="sr-only"
-        onChange={(e) => {
-          const f = e.target.files?.[0];
-          if (f) onPick(f);
-          e.target.value = "";
-        }}
-      />
-    </label>
+    <span aria-hidden className={cx("block flex-none", size)}>
+      {src ? (
+        <img src={src} alt="" className="size-full rounded-full object-cover" />
+      ) : (
+        <span className="grid size-full place-items-center rounded-full bg-navy-t font-medium transition group-hover:bg-navy-l group-data-on:bg-navy-l">{initials}</span>
+      )}
+    </span>
   );
 }
 
+/** Пустая секция: везде одна короткая строка. Пояснение (text) — только для ошибок, когда без него непонятно, что делать. */
 export const Empty = ({ title, text, children }: { title: string; text?: string; children?: ReactNode }) => (
   <div className="grid justify-items-center gap-1 px-4 py-8 text-center">
-    <b className="text-base font-medium">{title}</b>
+    <p className={text ? "text-base font-medium" : "text-mut"}>{title}</p>
     {text && <p className="max-w-sm text-mut">{text}</p>}
     {children && <div className="mt-3">{children}</div>}
   </div>

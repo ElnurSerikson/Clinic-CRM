@@ -4,17 +4,17 @@ import { UserPlus } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { api } from "../../convex/_generated/api";
-import type { Doc, Id } from "../../convex/_generated/dataModel";
+import type { Id } from "../../convex/_generated/dataModel";
 import { plural } from "../lib/format";
-import { useAutosave } from "../lib/autosave";
 import { useAction, useLast, useNow } from "../lib/hooks";
 import { DateInput } from "../ui/date-picker";
 import { Drawer } from "../ui/overlay";
-import { BookingsDialog } from "./bookings-dialog";
 import { Chips, Filters, PageHead, SearchBox, Sort, sortBy, type SortOption } from "../ui/toolbar";
+import { toast } from "../ui/toast";
 import { Options, Select } from "../ui/select";
-import { Avatar, Btn, Card, Empty, Field, Input, Loading, Tag, Toggle } from "../ui/ui";
-import { checkPerson, emptyPerson, fromForm, PersonFields, toForm } from "./person-fields";
+import { Avatar, Btn, Card, Empty, Field, Loading, Tag, Toggle } from "../ui/ui";
+import { checkDoctor, DoctorFields, fromDoctor, toDoctor } from "./doctor-fields";
+import { PersonFields } from "./person-fields";
 
 type D = FunctionReturnType<typeof api.doctors.list>[number];
 const CHIPS = { all: "Все врачи", today: "Работают сегодня", free: "Есть свободные окна", inactive: "Неактивные" };
@@ -149,7 +149,7 @@ export function DoctorsPage() {
         </ul>
       ) : (
         <Card>
-          <Empty title={rows.length ? "Врачей не нашли" : "Врачей пока нет"} text={rows.length ? "Измените запрос или сбросьте фильтры." : "Добавьте первого врача, чтобы открыть расписание."}>
+          <Empty title={rows.length ? "Ничего не нашли" : "Врачей нет"}>
             {rows.length > 0 && (
               <Btn
                 variant="soft"
@@ -170,87 +170,38 @@ export function DoctorsPage() {
   );
 }
 
-export function DoctorForm({ doctor, onClose, onCreated }: { doctor?: Doc<"doctors">; onClose: () => void; onCreated?: (id: Id<"doctors">) => void }) {
-  const [initial] = useState(() => ({
-    person: doctor ? toForm(doctor) : emptyPerson,
-    specialization: doctor?.specialization ?? "",
-    practiceSince: doctor?.practiceSince?.toString() ?? "",
-    hiredAt: doctor?.hiredAt ?? "",
-    active: doctor?.active ?? true,
-  }));
+function DoctorForm({ onClose, onCreated }: { onClose: () => void; onCreated: (id: Id<"doctors">) => void }) {
+  const [f, setF] = useState(toDoctor());
+  const set = (p: Partial<typeof f>) => setF((x) => ({ ...x, ...p }));
   const save = useMutation(api.doctors.save);
   const { busy, run } = useAction();
-  const booked = useQuery(api.doctors.upcoming, doctor ? { id: doctor._id } : "skip");
-  const [asking, ask] = useState(false);
-  const send = (f: typeof initial) =>
-    save({
-      id: doctor?._id,
-      ...fromForm(f.person),
-      specialization: f.specialization,
-      practiceSince: f.practiceSince ? Number(f.practiceSince) : undefined,
-      hiredAt: f.hiredAt,
-      active: f.active,
-    });
-  const auto = useAutosave(initial, doctor ? send : null, (f) => {
-    const year = Number(f.practiceSince);
-    return (
-      checkPerson(f.person) ||
-      (!f.specialization.trim() ? "Укажите специализацию" : "") ||
-      (f.practiceSince && !(year > 1940 && year <= new Date().getFullYear()) ? "Проверьте год начала практики" : "")
-    );
-  });
-  const { draft: f, set } = auto;
   return (
     <Drawer
-      title={doctor ? "Врач" : "Новый врач"}
+      title="Новый врач"
       onClose={onClose}
-      auto={auto}
       footer={
-        doctor ? undefined : (
-          <Btn type="submit" form="doctor" disabled={busy}>
-            Добавить врача
-          </Btn>
-        )
+        <Btn type="submit" form="doctor" disabled={busy}>
+          Добавить врача
+        </Btn>
       }
     >
       <form
         id="doctor"
-        className="grid gap-3"
+        className="grid gap-3 sm:grid-cols-2"
         onSubmit={async (e) => {
           e.preventDefault();
-          if (doctor) return void auto.flush();
-          const id = await run(() => send(f), "Врач добавлен");
-          if (id) onCreated?.(id);
+          const problem = checkDoctor(f);
+          if (problem) return toast(problem, "bad");
+          const id = await run(() => save(fromDoctor(f)), "Врач добавлен");
+          if (id) onCreated(id);
         }}
       >
-        <PersonFields value={f.person} onChange={(person) => set({ person }, "pause")} email pairs />
-        <Field label="Специализация">
-          <Input required placeholder="Например, терапевт" value={f.specialization} onChange={(e) => set({ specialization: e.target.value }, "pause")} />
-        </Field>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Год начала практики" hint="По нему считается стаж">
-            <Input type="number" min={1941} placeholder="Например, 2012" value={f.practiceSince} onChange={(e) => set({ practiceSince: e.target.value }, "pause")} />
-          </Field>
-          <Field label="Дата трудоустройства">
-            <DateInput value={f.hiredAt} onChange={(hiredAt) => set({ hiredAt })} />
-          </Field>
+        <PersonFields value={f.person} onChange={(person) => set({ person })} email wide="sm:col-span-2" />
+        <DoctorFields value={f} set={set} wide="sm:col-span-2" hint="По нему считается стаж" />
+        <div className="sm:col-span-2">
+          <Toggle label="Врач активен" hint="Виден в расписании и доступен для новых записей" checked={f.active} onChange={(active) => set({ active })} />
         </div>
-        <Toggle label="Врач активен" hint="Виден в расписании и доступен для новых записей. Если выключить, созданные записи останутся в карточке врача" checked={f.active} disabled={!!doctor && !booked} onChange={(active) => (!active && booked?.length ? ask(true) : set({ active }))} />
       </form>
-      {asking && !!booked?.length && (
-        <BookingsDialog
-          title="К врачу записаны пациенты"
-          text={`${plural(booked.length, "ожидаемая запись", "ожидаемые записи", "ожидаемых записей")}. Если выключить врача, они пропадут из общего расписания, но не отменятся. Перенести или отменить их можно в карточке врача.`}
-          list={booked}
-          back="Отмена"
-          confirm="Выключить врача"
-          onConfirm={() => {
-            ask(false);
-            set({ active: false });
-          }}
-          onClose={() => ask(false)}
-        />
-      )}
     </Drawer>
   );
 }

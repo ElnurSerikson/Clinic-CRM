@@ -1,18 +1,20 @@
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { FolderOpen, Plus } from "lucide-react";
+import { Ban, CircleCheck, FolderOpen, Pencil, Plus } from "lucide-react";
 import { useState } from "react";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
-import { duration, money } from "../lib/format";
+import { duration, money, plural } from "../lib/format";
 import { useAutosave } from "../lib/autosave";
-import { useAction } from "../lib/hooks";
+import { useAction, useMedia } from "../lib/hooks";
+import { BulkBar, Check44, Pagination, RowActions, usePageSize, useSelection, type RowAction } from "../ui/list-tools";
 import { Drawer } from "../ui/overlay";
 import { Picker } from "../ui/picker";
 import { Chips, Filters, PageHead, SearchBox, Sort, sortBy, type SortOption } from "../ui/toolbar";
 import { DurationSelect } from "../ui/duration-select";
 import { Options, Select } from "../ui/select";
-import { Area, Btn, Card, Cell, Empty, Field, Input, Loading, MoneyInput, Row, Table, Tag, Toggle } from "../ui/ui";
+import { toast } from "../ui/toast";
+import { Area, Btn, Card, Cell, Empty, Field, Input, Loading, MoneyInput, Row, Table, Tag, Toggle, cx } from "../ui/ui";
 import { CategoriesDrawer } from "./categories";
 
 type S = FunctionReturnType<typeof api.services.list>[number];
@@ -32,6 +34,8 @@ const SORT = {
 } satisfies Record<string, SortOption<S>>;
 const SORT0: keyof typeof SORT = "name";
 const NONE = { category: "", doctor: "", status: "", online: "" };
+/** Колонка видна, когда таблице хватает ширины. */
+const MID = "hidden @min-[720px]:table-cell";
 
 export function ServicesPage() {
   const rows = useQuery(api.services.list);
@@ -44,6 +48,11 @@ export function ServicesPage() {
   const [f, setF] = useState(NONE);
   const [sort, setSort] = useState<keyof typeof SORT>(SORT0);
   const [open, setOpen] = useState<S | "new" | "categories" | null>(null);
+  const [at, setAt] = useState({ of: "", page: 1 });
+  const [size, setSize] = usePageSize("services");
+  const setActive = useMutation(api.services.setActive);
+  const { busy, run } = useAction();
+  const cards = !useMedia("(min-width: 768px)");
 
   const filtered = (rows ?? []).filter(
     (s) =>
@@ -54,6 +63,34 @@ export function ServicesPage() {
       (!f.online || (f.online === "on") === s.online),
   );
   const shown = sortBy(filtered.filter(inChip[chip]), SORT[sort]);
+  // Другой поиск, фильтр или порядок — список с первой страницы.
+  const of = JSON.stringify([q.trim(), chip, f, sort, size]);
+  const page = Math.min(at.of === of ? at.page : 1, Math.max(1, Math.ceil(shown.length / size)));
+  const rowsHere = shown.slice((page - 1) * size, page * size);
+  const sel = useSelection(
+    shown.map((s) => s._id),
+    rowsHere.map((s) => s._id),
+  );
+  const chosen = shown.filter((s) => sel.has(s._id));
+
+  /** Вопроса нет: ошибку отменяют кнопкой в сообщении. */
+  const turn = async (list: S[], active: boolean) => {
+    const done = await run(() => setActive({ ids: list.map((s) => s._id), active }));
+    if (!done?.length) return;
+    const word = active ? "Включен" : "Выключен";
+    const what =
+      done.length === 1
+        ? `${word}а услуга: ${list.find((s) => s._id === done[0])!.name}`
+        : `${word}о: ${plural(done.length, "услуга", "услуги", "услуг")}`;
+    toast(what, "ok", { label: "Отменить", onClick: () => void run(() => setActive({ ids: done, active: !active })) });
+  };
+  const actions = (s: S): RowAction[] => [
+    { label: "Изменить", icon: Pencil, onClick: () => setOpen(s) },
+    s.active
+      ? { label: "Выключить", icon: Ban, onClick: () => turn([s], false) }
+      : { label: "Включить", icon: CircleCheck, onClick: () => turn([s], true) },
+  ];
+  const check = (s: S) => <Check44 label={`Выбрать: ${s.name}`} checked={sel.has(s._id)} onChange={(on, shift) => sel.toggle(s._id, on, shift)} />;
 
   return (
     <>
@@ -128,24 +165,73 @@ export function ServicesPage() {
         {!rows ? (
           <Loading rows={8} />
         ) : shown.length ? (
-          <Table head={["Услуга", "Категория", ["Стоимость", "right"], "Время", ["Врачей", "right"]]}>
-            {shown.map((s) => (
-              <Row key={s._id} onClick={() => setOpen(s)}>
-                <Cell>
-                  <button type="button" className="mr-2 min-h-8 text-left font-medium">
-                    {s.name}
-                  </button>
-                  {!s.active && <Tag>Неактивна</Tag>}
-                </Cell>
-                <Cell>{s.category}</Cell>
-                <Cell right>{money(s.price)}</Cell>
-                <Cell className="whitespace-nowrap">{duration(s.duration)}</Cell>
-                <Cell right>{s.doctorIds.length}</Cell>
-              </Row>
-            ))}
-          </Table>
+          <>
+            {cards ? (
+              <ul className="grid grid-cols-1 gap-2">
+                {rowsHere.map((s) => (
+                  // Тот же каркас, что у карточки пациента: сверху место под две строки названия, снизу две строки данных, высота у всех одна.
+                  <li
+                    key={s._id}
+                    onClick={() => setOpen(s)}
+                    className={cx("cursor-pointer rounded-in pt-2 pb-3 transition", sel.has(s._id) ? "bg-navy-t" : "bg-soft")}
+                  >
+                    <div className="flex items-center pr-1.5">
+                      {check(s)}
+                      <button type="button" className="min-w-0 flex-1 text-left leading-snug font-medium">
+                        <span className="line-clamp-2">{s.name}</span>
+                      </button>
+                      <RowActions menu name={s.name} actions={actions(s)} />
+                    </div>
+                    <dl className="num mt-1.5 grid grid-cols-[1fr_auto] gap-x-3 px-[13px] text-[13px] whitespace-nowrap text-mut">
+                      <dt className="sr-only">Категория</dt>
+                      <dd className="truncate">{s.category}</dd>
+                      <dt className="sr-only">Стоимость</dt>
+                      <dd className="text-right">{money(s.price)}</dd>
+                      <dt className="sr-only">Время и врачи</dt>
+                      <dd>{duration(s.duration)} · {s.doctorIds.length ? plural(s.doctorIds.length, "врач", "врача", "врачей") : "врачей нет"}</dd>
+                      <dt className="sr-only">Статус</dt>
+                      <dd className="text-right">{s.active ? "Активна" : "Неактивна"}</dd>
+                    </dl>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <div className="@container">
+                <Table
+                  min={0}
+                  tail
+                  lead={<Check44 label="Выбрать все на странице" checked={sel.page.checked} some={sel.page.some} onChange={sel.page.toggle} className="h-7" />}
+                  head={[["Услуга", "left", "pl-1"], "Категория", ["Стоимость", "right"], "Время", ["Врачей", "right", MID]]}
+                >
+                  {rowsHere.map((s) => (
+                    <Row key={s._id} on={sel.has(s._id)} onClick={() => setOpen(s)}>
+                      <Cell className="w-px p-0">{check(s)}</Cell>
+                      <Cell className="h-[60px] py-1 pl-1">
+                        <span className="flex flex-wrap items-center gap-x-2 leading-snug">
+                          <button type="button" className="text-left font-medium">
+                            {s.name}
+                          </button>
+                          {!s.active && <Tag>Неактивна</Tag>}
+                        </span>
+                      </Cell>
+                      <Cell>{s.category}</Cell>
+                      <Cell right>{money(s.price)}</Cell>
+                      <Cell className="whitespace-nowrap">{duration(s.duration)}</Cell>
+                      <Cell right className={MID}>
+                        {s.doctorIds.length}
+                      </Cell>
+                      <Cell className="w-px py-1 pr-2 pl-0">
+                        <RowActions name={s.name} actions={actions(s)} />
+                      </Cell>
+                    </Row>
+                  ))}
+                </Table>
+              </div>
+            )}
+            <Pagination page={page} size={size} total={shown.length} onPage={(n) => setAt({ of, page: n })} onSize={setSize} />
+          </>
         ) : rows.length ? (
-          <Empty title="Услуг не нашли" text="Измените запрос или сбросьте фильтры.">
+          <Empty title="Ничего не нашли">
             <Btn
               variant="soft"
               onClick={() => {
@@ -158,9 +244,21 @@ export function ServicesPage() {
             </Btn>
           </Empty>
         ) : (
-          <Empty title="Каталог пуст" text="Создайте категорию и добавьте первую услугу." />
+          <Empty title="Услуг нет" />
         )}
       </Card>
+      <BulkBar count={sel.picked.length} total={shown.length} all="Выбрать все" onAll={sel.everything} onClear={sel.clear}>
+        {chosen.some((s) => !s.active) && (
+          <Btn sm variant="white" icon={CircleCheck} disabled={busy} onClick={() => turn(chosen, true)}>
+            Включить
+          </Btn>
+        )}
+        {chosen.some((s) => s.active) && (
+          <Btn sm variant="white" icon={Ban} disabled={busy} onClick={() => turn(chosen, false)}>
+            Выключить
+          </Btn>
+        )}
+      </BulkBar>
       {open === "categories" && categories && (
         <CategoriesDrawer
           title="Категории услуг"

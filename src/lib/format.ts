@@ -9,7 +9,6 @@ const utc = (o: Intl.DateTimeFormatOptions) =>
 const full = utc({ day: "numeric", month: "long", year: "numeric" });
 const short = utc({ day: "numeric", month: "short", year: "numeric" });
 const dayHead = utc({ weekday: "long", day: "numeric", month: "long" });
-const dayTiny = utc({ weekday: "short", day: "numeric", month: "short" });
 const monthName = utc({ month: "short" });
 const monthFull = utc({ month: "long", year: "numeric" });
 const parse = (d: string) => new Date((d.length === 7 ? d + "-01" : d) + "T00:00:00Z");
@@ -18,7 +17,6 @@ const tidy = (s: string) => s.replace(/\s?г\.$/, "");
 export const dateLong = (d?: string) => (d ? tidy(full.format(parse(d))) : "—");
 export const dateShort = (d?: string) => (d ? tidy(short.format(parse(d))) : "—");
 export const dateHead = (d: string) => cap(dayHead.format(parse(d)));
-export const dateTiny = (d: string) => cap(dayTiny.format(parse(d)));
 export const month = (d: string) => cap(monthName.format(parse(d)).replace(".", ""));
 export const monthYear = (d: string) => cap(tidy(monthFull.format(parse(d))));
 export const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -62,13 +60,6 @@ export function plural(n: number, one: string, few: string, many: string) {
   const word =
     a > 10 && a < 20 ? many : b === 1 ? one : b > 1 && b < 5 ? few : many;
   return `${num(n)} ${word}`;
-}
-export const years = (n: number) => plural(n, "год", "года", "лет");
-
-export function age(birth: string | undefined, today: string) {
-  if (!birth) return undefined;
-  const y = Number(today.slice(0, 4)) - Number(birth.slice(0, 4));
-  return today.slice(5) < birth.slice(5) ? y - 1 : y;
 }
 
 export function phone(p?: string) {

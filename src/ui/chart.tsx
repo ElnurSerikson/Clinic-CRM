@@ -1,5 +1,5 @@
 import { useId } from "react";
-import { cx } from "./ui";
+import { cx, Empty } from "./ui";
 
 type Point = { label: string; value: number };
 
@@ -7,7 +7,7 @@ type Point = { label: string; value: number };
 export function Columns({ data, format, max }: { data: Point[]; format: (n: number) => string; max?: number }) {
   const id = useId();
   const top = max ?? Math.max(...data.map((d) => d.value), 0);
-  if (!data.some((d) => d.value)) return <p className="py-10 text-center text-mut">Пока нет данных за этот период</p>;
+  if (!data.some((d) => d.value)) return <Empty title="Данных нет" />;
   const peak = data.findIndex((d) => d.value === Math.max(...data.map((x) => x.value)));
   return (
     <figure aria-labelledby={id}>
@@ -56,7 +56,7 @@ export function Columns({ data, format, max }: { data: Point[]; format: (n: numb
 /** Горизонтальный рейтинг: подпись, полоса, значение. */
 export function Ranks({ data }: { data: { label: string; value: number; note: string }[] }) {
   const top = Math.max(...data.map((d) => d.value), 1);
-  if (!data.length) return <p className="py-6 text-center text-mut">Пока нет данных</p>;
+  if (!data.length) return <Empty title="Данных нет" />;
   return (
     <ul className="grid gap-3">
       {data.map((d) => (

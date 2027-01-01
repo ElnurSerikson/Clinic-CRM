@@ -22,7 +22,8 @@ export const shortName = (p: { lastName: string; firstName: string; middleName?:
 export function phoneDigits(phone?: string) {
   const d = (phone ?? "").replace(/\D/g, "");
   if (d.length === 11 && d[0] === "8") return "7" + d.slice(1);
-  if (d.length === 10) return "7" + d;
+  // Десять цифр — номер без кода страны. С «+» или с «8» впереди это недописанный номер, код не добавляем.
+  if (d.length === 10 && d[0] !== "8" && !phone!.trim().startsWith("+")) return "7" + d;
   return d;
 }
 

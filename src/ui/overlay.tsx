@@ -1,6 +1,7 @@
 import { X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { Autosave } from "../lib/autosave";
+import { SaveError, SaveStatus } from "./save-status";
 import { Actions, IconBtn } from "./ui";
 
 /**
@@ -90,21 +91,10 @@ export function DrawerBody({ title, sub, onClose, auto, footer, children }: Draw
           <h2 className="text-xl">{title}</h2>
           {sub && <div className="mt-1 text-[13px] text-mut">{sub}</div>}
         </div>
-        {auto && (
-          <span role="status" className="pt-2.5 text-[13px] text-mut">
-            {auto.status === "saving" ? "Сохраняем…" : auto.status === "saved" ? "Сохранено" : ""}
-          </span>
-        )}
+        {auto && <SaveStatus auto={auto} className="pt-2.5" />}
         <IconBtn icon={X} label="Закрыть" onClick={onClose} className="bg-soft" />
       </header>
-      {auto?.status === "error" && (
-        <div role="alert" className="mx-6 mb-3 flex items-center gap-3 rounded-in bg-red-t px-4 py-2.5 text-[13.5px] text-red-h">
-          <span className="min-w-0 flex-1">Не сохранено. {auto.error}</span>
-          <button type="button" onClick={auto.reset} className="flex-none font-medium underline underline-offset-4">
-            Вернуть как было
-          </button>
-        </div>
-      )}
+      {auto && <SaveError auto={auto} className="mx-6 mb-3" />}
       <div data-scroll onBlur={auto?.flush} className="grid min-h-0 flex-1 content-start gap-4 overflow-y-auto px-6 pt-1 pb-5">
         {children}
       </div>

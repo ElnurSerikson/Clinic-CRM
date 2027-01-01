@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
+import type { QueryCtx } from "./_generated/server";
 import {
   appointmentMoney,
   cleanPerson,
@@ -10,6 +11,7 @@ import {
   must,
   phoneDigits,
 } from "./lib/model";
+import { clearPhoto, photoArgs, photoUrl, photoUrls, replacePhoto } from "./lib/photo";
 import { plain } from "./lib/text";
 import { clinicNow, isDate } from "./lib/schedule";
 import { person } from "./schema";
@@ -32,19 +34,22 @@ export const list = query({
       if (a.date === today) todayIds.add(a.patientId);
       if (!next.has(a.patientId) || a.date < next.get(a.patientId)!) next.set(a.patientId, a.date);
     }
-    return patients.map((p) => ({
-      _id: p._id,
-      createdAt: p._creationTime,
-      name: fullName(p),
-      phone: p.phone,
-      phoneDigits: p.phoneDigits,
-      iin: p.iin,
-      birthDate: p.birthDate,
-      ...p.stats,
-      nextVisit: next.get(p._id),
-      today: todayIds.has(p._id),
-      archived: p.archivedAt !== undefined,
-    }));
+    return Promise.all(
+      patients.map(async (p) => ({
+        _id: p._id,
+        photo: await photoUrl(ctx, p),
+        createdAt: p._creationTime,
+        name: fullName(p),
+        phone: p.phone,
+        phoneDigits: p.phoneDigits,
+        iin: p.iin,
+        birthDate: p.birthDate,
+        ...p.stats,
+        nextVisit: next.get(p._id),
+        today: todayIds.has(p._id),
+        archived: p.archivedAt !== undefined,
+      })),
+    );
   },
 });
 
@@ -58,26 +63,27 @@ export const search = query({
     const isNumber = digits.length >= 3 && !/\p{L}/u.test(text);
     const tail = digits.replace(/^8(?=\d)/, "7");
     const all = await ctx.db.query("patients").collect();
-    return all
+    const found = all
       .filter((p) => p.archivedAt === undefined)
       .filter((p) =>
         isNumber
           ? p.phoneDigits.includes(digits) || p.phoneDigits.includes(tail) || p.iin?.includes(digits)
           : words.every((w) => plain(fullName(p)).includes(w)),
       )
-      .slice(0, 8)
-      .map(brief);
+      .slice(0, 8);
+    return Promise.all(found.map((p) => brief(ctx, p)));
   },
 });
 
-const brief = (p: any) => ({
-  _id: p._id as Id<"patients">,
+const brief = async (ctx: QueryCtx, p: Doc<"patients">) => ({
+  _id: p._id,
+  photo: await photoUrl(ctx, p),
   name: fullName(p),
-  birthDate: p.birthDate as string | undefined,
-  sex: p.sex as "m" | "f" | undefined,
-  phone: p.phone as string | undefined,
-  iin: p.iin as string | undefined,
-  visits: p.stats.visits as number,
+  birthDate: p.birthDate,
+  sex: p.sex,
+  phone: p.phone,
+  iin: p.iin,
+  visits: p.stats.visits,
   archived: p.archivedAt !== undefined,
 });
 
@@ -85,7 +91,7 @@ export const getBrief = query({
   args: { id: v.id("patients") },
   handler: async (ctx, { id }) => {
     const p = await ctx.db.get(id);
-    return p && brief(p);
+    return p && (await brief(ctx, p));
   },
 });
 
@@ -104,14 +110,14 @@ export const create = mutation({
         .query("patients")
         .withIndex("by_iin", (q) => q.eq("iin", p.iin))
         .collect();
-      if (same.length) return { id: null, reason: "iin" as const, matches: same.map(brief) };
+      if (same.length) return { id: null, reason: "iin" as const, matches: await Promise.all(same.map((p) => brief(ctx, p))) };
     }
     if (!force) {
       const same = await ctx.db
         .query("patients")
         .withIndex("by_phone", (q) => q.eq("phoneDigits", digits))
         .collect();
-      if (same.length) return { id: null, reason: "phone" as const, matches: same.map(brief) };
+      if (same.length) return { id: null, reason: "phone" as const, matches: await Promise.all(same.map((p) => brief(ctx, p))) };
     }
     const id = await ctx.db.insert("patients", { ...p, phoneDigits: digits, stats: emptyStats });
     return { id, reason: null, matches: [] };
@@ -165,11 +171,18 @@ export const setArchived = mutation({
 });
 
 export const setPhoto = mutation({
-  args: { id: v.id("patients"), storageId: v.id("_storage") },
-  handler: async (ctx, { id, storageId }) => {
+  args: { id: v.id("patients"), ...photoArgs },
+  handler: async (ctx, { id, ...next }) => {
     const p = await must(ctx.db.get(id), "Пациент не найден");
-    await ctx.db.patch(id, { photoId: storageId });
-    if (p.photoId) await ctx.storage.delete(p.photoId);
+    await ctx.db.patch(id, await replacePhoto(ctx, p, next));
+  },
+});
+
+export const removePhoto = mutation({
+  args: { id: v.id("patients") },
+  handler: async (ctx, { id }) => {
+    const p = await must(ctx.db.get(id), "Пациент не найден");
+    await ctx.db.patch(id, await clearPhoto(ctx, p));
   },
 });
 
@@ -194,7 +207,7 @@ export const get = query({
     const id = ctx.db.normalizeId("patients", args.id);
     const p = id && (await ctx.db.get(id));
     if (!p) return null;
-    return { ...p, photo: p.photoId ? await ctx.storage.getUrl(p.photoId) : null };
+    return { ...p, ...(await photoUrls(ctx, p)) };
   },
 });
 
@@ -291,61 +304,96 @@ export const medcard = query({
   },
 });
 
+const noteFields = {
+  doctorId: v.optional(v.id("doctors")),
+  date: v.string(),
+  complaints: v.string(),
+  diagnosis: v.string(),
+  conclusion: v.string(),
+};
+type NoteInput = { doctorId?: Id<"doctors">; date: string; complaints: string; diagnosis: string; conclusion: string };
+function cleanNote(a: NoteInput) {
+  if (!isDate(a.date)) fail("Проверьте дату");
+  const text = {
+    complaints: a.complaints.trim() || undefined,
+    diagnosis: a.diagnosis.trim() || undefined,
+    conclusion: a.conclusion.trim() || undefined,
+  };
+  if (!Object.values(text).some(Boolean)) fail("Заполните хотя бы одно поле");
+  // Явный undefined нужен правке: так очищенное поле убирается из записи.
+  return { doctorId: a.doctorId, date: a.date, ...text };
+}
+
 export const addNote = mutation({
-  args: {
-    patientId: v.id("patients"),
-    doctorId: v.optional(v.id("doctors")),
-    date: v.string(),
-    complaints: v.string(),
-    diagnosis: v.string(),
-    conclusion: v.string(),
-  },
-  handler: async (ctx, a) => {
-    if (!isDate(a.date)) fail("Проверьте дату");
-    const text = {
-      complaints: a.complaints.trim() || undefined,
-      diagnosis: a.diagnosis.trim() || undefined,
-      conclusion: a.conclusion.trim() || undefined,
-    };
-    if (!Object.values(text).some(Boolean)) fail("Заполните хотя бы одно поле");
-    await ctx.db.insert("medicalNotes", { ...a, ...text });
+  args: { patientId: v.id("patients"), ...noteFields },
+  handler: async (ctx, { patientId, ...a }) => {
+    await ctx.db.insert("medicalNotes", { patientId, ...cleanNote(a) });
   },
 });
+
+export const updateNote = mutation({
+  args: { id: v.id("medicalNotes"), ...noteFields },
+  handler: async (ctx, { id, ...a }) => {
+    await must(ctx.db.get(id), "Запись не найдена");
+    await ctx.db.patch(id, cleanNote(a));
+  },
+});
+
+const prescriptionKind = v.union(v.literal("drug"), v.literal("procedure"), v.literal("advice"));
+const prescriptionFields = {
+  doctorId: v.optional(v.id("doctors")),
+  date: v.string(),
+  kind: prescriptionKind,
+  title: v.string(),
+  details: v.string(),
+};
+type PrescriptionInput = {
+  doctorId?: Id<"doctors">;
+  date: string;
+  kind: "drug" | "procedure" | "advice";
+  title: string;
+  details: string;
+};
+function cleanPrescription(a: PrescriptionInput) {
+  if (!isDate(a.date)) fail("Проверьте дату");
+  if (!a.title.trim()) fail("Укажите назначение");
+  return { doctorId: a.doctorId, date: a.date, kind: a.kind, title: a.title.trim(), details: a.details.trim() || undefined };
+}
 
 export const addPrescription = mutation({
-  args: {
-    patientId: v.id("patients"),
-    doctorId: v.optional(v.id("doctors")),
-    date: v.string(),
-    kind: v.union(v.literal("drug"), v.literal("procedure"), v.literal("advice")),
-    title: v.string(),
-    details: v.string(),
-  },
-  handler: async (ctx, a) => {
-    if (!isDate(a.date)) fail("Проверьте дату");
-    if (!a.title.trim()) fail("Укажите назначение");
-    await ctx.db.insert("prescriptions", {
-      ...a,
-      title: a.title.trim(),
-      details: a.details.trim() || undefined,
-    });
+  args: { patientId: v.id("patients"), ...prescriptionFields },
+  handler: async (ctx, { patientId, ...a }) => {
+    await ctx.db.insert("prescriptions", { patientId, ...cleanPrescription(a) });
   },
 });
 
-export const addDocument = mutation({
-  args: {
-    patientId: v.id("patients"),
-    name: v.string(),
-    kind: v.union(
-      v.literal("analysis"),
-      v.literal("exam"),
-      v.literal("image"),
-      v.literal("other"),
-    ),
-    storageId: v.id("_storage"),
+export const updatePrescription = mutation({
+  args: { id: v.id("prescriptions"), ...prescriptionFields },
+  handler: async (ctx, { id, ...a }) => {
+    await must(ctx.db.get(id), "Назначение не найдено");
+    await ctx.db.patch(id, cleanPrescription(a));
   },
+});
+
+const documentFields = {
+  name: v.string(),
+  kind: v.union(v.literal("analysis"), v.literal("exam"), v.literal("image"), v.literal("other")),
+};
+
+export const addDocument = mutation({
+  args: { patientId: v.id("patients"), storageId: v.id("_storage"), ...documentFields },
   handler: async (ctx, a) => {
     if (!a.name.trim()) fail("Укажите название документа");
     await ctx.db.insert("documents", { ...a, name: a.name.trim() });
+  },
+});
+
+/** Сам файл не меняется: другой файл — это другой документ. */
+export const updateDocument = mutation({
+  args: { id: v.id("documents"), ...documentFields },
+  handler: async (ctx, { id, name, kind }) => {
+    await must(ctx.db.get(id), "Документ не найден");
+    if (!name.trim()) fail("Укажите название документа");
+    await ctx.db.patch(id, { name: name.trim(), kind });
   },
 });

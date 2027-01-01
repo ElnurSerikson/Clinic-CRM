@@ -218,6 +218,13 @@ describe("справочники", () => {
     const forced = await t.mutation(api.patients.create, patient(4, { phone, force: true }));
     expect(forced.id).not.toBeNull();
   });
+  test("недописанный телефон не принимается", async () => {
+    const p = patient(6);
+    for (const phone of ["+7 700 000 00 0", "8 700 000 00 0"])
+      await expect(t.mutation(api.patients.create, { ...p, phone })).rejects.toThrow("Проверьте номер телефона");
+    for (const phone of ["+7 700 000 00 66", "8 700 000 00 67", "700 000 00 68"])
+      expect((await t.mutation(api.patients.create, { ...p, iin: undefined, phone })).id).not.toBeNull();
+  });
   test("поиск пациента не различает «ё» и «е»", async () => {
     await t.mutation(api.patients.create, patient(5, { lastName: "Семёнов" }));
     for (const text of ["семенов", "Семёнов"])
@@ -246,6 +253,29 @@ describe("справочники", () => {
     expect((await t.mutation(api.patients.setArchived, { ids: [patientId], archived: false })).done).toEqual([]);
   });
 
+  test("записи медкарты правятся: очищенное поле убирается, пустую запись не сохранить", async () => {
+    const note = { date: today, complaints: "Кашель", diagnosis: "ОРВИ", conclusion: "" };
+    await t.mutation(api.patients.addNote, { patientId, doctorId, ...note });
+    const med = () => t.query(api.patients.medcard, { id: patientId });
+    const [n] = (await med()).notes;
+    await t.mutation(api.patients.updateNote, { id: n._id, ...note, complaints: " ", conclusion: "Здоров" });
+    const [after] = (await med()).notes;
+    expect(after).toMatchObject({ diagnosis: "ОРВИ", conclusion: "Здоров", doctor: null });
+    expect(after.complaints).toBeUndefined();
+    await expect(
+      t.mutation(api.patients.updateNote, { id: n._id, date: today, complaints: "", diagnosis: "", conclusion: "" }),
+    ).rejects.toThrow("хотя бы одно поле");
+
+    const item = { date: today, kind: "drug" as const, title: "Амоксициллин", details: "7 дней" };
+    await t.mutation(api.patients.addPrescription, { patientId, ...item });
+    const [p] = (await med()).prescriptions;
+    await t.mutation(api.patients.updatePrescription, { id: p._id, ...item, kind: "advice", title: "Больше пить", details: "" });
+    const [changed] = (await med()).prescriptions;
+    expect(changed).toMatchObject({ kind: "advice", title: "Больше пить" });
+    expect(changed.details).toBeUndefined();
+    await expect(t.mutation(api.patients.updatePrescription, { id: p._id, ...item, title: " " })).rejects.toThrow("Укажите назначение");
+  });
+
   test("изменение графика предупреждает о будущих записях", async () => {
     const date = addDays(today, 1);
     await t.mutation(api.appointments.create, booking({ date }));
@@ -257,6 +287,15 @@ describe("справочники", () => {
     const day = await t.query(api.appointments.day, { date });
     expect(day[0].work).toEqual([]);
     expect(day[0].appointments).toHaveLength(1);
+  });
+  test("услуги включаются и выключаются пачкой, в ответе только изменённые", async () => {
+    const [{ _id, categoryId }] = await t.query(api.services.list);
+    const second = await t.mutation(api.services.save, { name: "УЗИ", categoryId, price: 9000, duration: 15, active: false, online: false, doctorIds: [] });
+    expect(await t.mutation(api.services.setActive, { ids: [_id, second, _id], active: false })).toEqual([_id]);
+    expect((await t.query(api.services.list)).every((s) => !s.active)).toBe(true);
+    // Связь с врачом остаётся: включили обратно — услуга сразу доступна.
+    expect(await t.mutation(api.services.setActive, { ids: [_id], active: true })).toEqual([_id]);
+    expect((await t.query(api.services.list)).find((s) => s._id === _id)).toMatchObject({ active: true, doctorIds: [doctorId] });
   });
   test("категория с услугами удаляется только с переназначением", async () => {
     await t.mutation(api.services.saveCategory, { name: "Диагностика" });
@@ -305,5 +344,45 @@ describe("Сотрудники", () => {
     expect(await t.query(api.staff.invite, { id: "нет-такого" })).toBeNull();
     await expect(t.mutation(api.staff.save, { id: staffId, name: "Другой", role: "Врач" })).rejects.toThrow("в его карточке");
     await expect(t.mutation(api.staff.save, { name: "Имя", role: " " })).rejects.toThrow("должность");
+  });
+});
+
+describe("Фото в карточке", () => {
+  const file = (type = "image/webp") => t.run((ctx) => ctx.storage.store(new Blob(["x"], { type })));
+  const alive = (id: Id<"_storage">) => t.run(async (ctx) => (await ctx.db.system.get(id)) !== null);
+  const crop = { x: 0.5, y: 0.4, zoom: 1.5 };
+
+  test("рамку можно подвинуть на том же снимке, ненужные файлы удаляются", async () => {
+    const [photoId, sourceId, moved] = [await file(), await file(), await file()];
+    await t.mutation(api.patients.setPhoto, { id: patientId, photoId, sourceId, crop });
+    await t.mutation(api.patients.setPhoto, { id: patientId, photoId: moved, crop: { ...crop, zoom: 2 } });
+    expect(await t.query(api.patients.get, { id: patientId })).toMatchObject({ photoId: moved, photoSourceId: sourceId, photoCrop: { zoom: 2 } });
+    expect([await alive(photoId), await alive(sourceId)]).toEqual([false, true]);
+    expect((await t.query(api.patients.list, { today })).find((p) => p._id === patientId)!.photo).toBeTruthy();
+
+    await t.mutation(api.patients.removePhoto, { id: patientId });
+    expect(await t.query(api.patients.get, { id: patientId })).toMatchObject({ photo: null, photoSource: null });
+    expect([await alive(moved), await alive(sourceId)]).toEqual([false, false]);
+  });
+
+  test("новое фото заменяет оба прежних файла", async () => {
+    const [a, b, c, d] = [await file(), await file(), await file(), await file()];
+    await t.mutation(api.doctors.setPhoto, { id: doctorId, photoId: a, sourceId: b, crop });
+    await t.mutation(api.doctors.setPhoto, { id: doctorId, photoId: c, sourceId: d, crop });
+    expect([await alive(a), await alive(b), await alive(c), await alive(d)]).toEqual([false, false, true, true]);
+  });
+
+  test("у прежнего фото без снимка целиком снимком становится оно само", async () => {
+    const [old, next] = [await file(), await file()];
+    await t.run((ctx) => ctx.db.patch(patientId, { photoId: old }));
+    await t.mutation(api.patients.setPhoto, { id: patientId, photoId: next, crop });
+    expect(await t.query(api.patients.get, { id: patientId })).toMatchObject({ photoId: next, photoSourceId: old });
+    expect(await alive(old)).toBe(true);
+  });
+
+  test("неверное место рамки и рамка без фото не принимаются", async () => {
+    const photoId = await file();
+    await expect(t.mutation(api.patients.setPhoto, { id: patientId, photoId, sourceId: photoId, crop: { ...crop, x: 2 } })).rejects.toThrow("положение");
+    await expect(t.mutation(api.patients.setPhoto, { id: patientId, photoId, crop })).rejects.toThrow("уже удалено");
   });
 });

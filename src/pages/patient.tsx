@@ -1,22 +1,27 @@
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { ArchiveRestore, CalendarDays, ChartColumn, FileHeart, Paperclip, Pencil, Plus, WalletCards } from "lucide-react";
+import { ArchiveRestore, CalendarDays, ChartColumn, FileHeart, Paperclip, Plus, WalletCards } from "lucide-react";
 import { useState } from "react";
 import { useParams, useSearchParams } from "react-router";
 import { api } from "../../convex/_generated/api";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
+import { fullName } from "../../convex/lib/model";
 import { clinicNow } from "../../convex/lib/schedule";
-import { age, dateLong, dateShort, dateTime, METHOD, money, month, phone, plural, SEX, time, VISIT_TYPE, years } from "../lib/format";
-import { useAutosave } from "../lib/autosave";
-import { useAction, useMedia, useNow, useUpload } from "../lib/hooks";
+import { dateLong, dateShort, dateTime, METHOD, money, month, plural, time, VISIT_TYPE } from "../lib/format";
+import { useAutosave, type Autosave } from "../lib/autosave";
+import { useAction, useNow, useUpload } from "../lib/hooks";
 import { Columns, Ranks } from "../ui/chart";
 import { DateInput } from "../ui/date-picker";
 import { Drawer } from "../ui/overlay";
+import { SaveError, SaveStatus } from "../ui/save-status";
 import { PageHead } from "../ui/toolbar";
 import { Options, Select } from "../ui/select";
-import { Area, Avatar, Btn, Card, Cell, Empty, Field, Info, Input, Kpi, Loading, Note, Row, Table, Tabs, Tag, VisitTag } from "../ui/ui";
+import { Area, Btn, Card, Cell, Empty, Field, Input, Kpi, Loading, Note, Row, Table, Tabs, Tag, VisitTag, cx } from "../ui/ui";
 import { AppointmentDrawer, PayForm } from "./appointment-drawer";
-import { checkPerson, fromForm, PersonFields, toForm } from "./person-fields";
+import { BirthField, checkPerson, ContactFields, fromForm, IinField, NameFields, SexField, toForm, type PersonForm } from "./person-fields";
+import { DetailLayout } from "./detail-layout";
+import { PersonCard } from "./person-card";
+import { PersonPhoto } from "./person-photo";
 
 const TABS = {
   card: { label: "Медкарта", icon: FileHeart },
@@ -27,7 +32,7 @@ const TABS = {
 type Tab = keyof typeof TABS;
 type Visit = FunctionReturnType<typeof api.patients.visits>[number];
 
-const BACK = { to: "/patients", label: "К списку пациентов" };
+const HEAD = { title: "Пациенты", back: "/patients" };
 
 export function PatientPage() {
   const { id = "" } = useParams();
@@ -37,17 +42,13 @@ export function PatientPage() {
   const [params, setParams] = useSearchParams();
   const raw = params.get("tab") ?? "";
   const tab: Tab = raw in TABS ? (raw as Tab) : "card";
-  const [editing, edit] = useState(false);
-  const setPhoto = useMutation(api.patients.setPhoto);
   const setArchived = useMutation(api.patients.setArchived);
-  const upload = useUpload();
   const { run } = useAction();
-  const narrow = !useMedia("(min-width: 768px)");
 
   if (!p)
     return (
       <>
-        <PageHead title="Пациент" back={BACK} />
+        <PageHead {...HEAD} />
         {p === undefined ? (
           <Loading />
         ) : (
@@ -57,79 +58,86 @@ export function PatientPage() {
         )}
       </>
     );
-  const name = [p.lastName, p.firstName, p.middleName].filter(Boolean).join(" ");
-  const a = age(p.birthDate, today);
-  // На телефоне анкета высокая: вкладки стоят под ней, рядом со своим содержимым.
-  const tabs = <Tabs tabs={TABS} value={tab} onChange={(t) => setParams(t === "card" ? {} : { tab: t }, { replace: true })} />;
   return (
     <>
-      <PageHead title={name} back={BACK} bar={!narrow && tabs}>
-        <Btn icon={Pencil} onClick={() => edit(true)}>
-          Изменить
-        </Btn>
-      </PageHead>
-      {p.archivedAt !== undefined && (
-        <Note>
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-            <span className="min-w-0 flex-1">Карточка в архиве</span>
-            <Btn sm variant="white" icon={ArchiveRestore} onClick={() => run(() => setArchived({ ids: [p._id], archived: false }), "Пациент возвращён из архива")}>
-              Вернуть
-            </Btn>
-          </div>
-        </Note>
-      )}
-      <Card>
-        <div className="flex flex-wrap items-start gap-5">
-          <Avatar
-            name={name}
-            src={p.photo}
-            size="size-24 text-2xl"
-            onPick={(f) => run(async () => setPhoto({ id: p._id, storageId: await upload(f) }), "Фото обновлено")}
-          />
-          <div className="min-w-0 flex-1 basis-72">
-            <dl className="grid grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-x-4 gap-y-3">
-              <Info label="Дата рождения">
-                {dateLong(p.birthDate)}
-                {a !== undefined && ` (${years(a)})`}
-              </Info>
-              <Info label="Пол">{p.sex && SEX[p.sex]}</Info>
-              <Info label="ИИН">{p.iin}</Info>
-              <Info label="Телефон">{phone(p.phone)}</Info>
-              <Info label="Электронная почта">{p.email}</Info>
-              <div className="grid gap-3">
-                <Info label="Дата регистрации">{dateLong(clinicNow(p._creationTime).date)}</Info>
-                <Info label="Последний визит">{dateLong(p.stats.lastVisit)}</Info>
+      <PageHead {...HEAD} />
+      <DetailLayout
+        tab={tab}
+        note={
+          p.archivedAt !== undefined && (
+            <Note>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                <span className="min-w-0 flex-1">Карточка в архиве</span>
+                <Btn sm variant="white" icon={ArchiveRestore} onClick={() => run(() => setArchived({ ids: [p._id], archived: false }), "Пациент возвращён из архива")}>
+                  Вернуть
+                </Btn>
               </div>
-            </dl>
-          </div>
-        </div>
-      </Card>
-      {narrow && tabs}
-      {tab === "card" ? (
-        <MedCard p={p} today={today} />
-      ) : !visits ? (
-        <Loading />
-      ) : tab === "visits" ? (
-        <Visits visits={visits} today={today} />
-      ) : tab === "finance" ? (
-        <Finance p={p} visits={visits} />
-      ) : (
-        <Analytics visits={visits} today={today} paid={p.stats.paid} />
-      )}
-      {editing && <Edit p={p} onClose={() => edit(false)} />}
+            </Note>
+          )
+        }
+        card={<Person key={p._id} p={p} />}
+        tabs={<Tabs tabs={TABS} value={tab} onChange={(t) => setParams(t === "card" ? {} : { tab: t }, { replace: true })} />}
+      >
+        {tab === "card" ? (
+          <MedCard key={`med-${p._id}`} p={p} today={today} />
+        ) : !visits ? (
+          <Loading />
+        ) : tab === "visits" ? (
+          <Visits visits={visits} today={today} />
+        ) : tab === "finance" ? (
+          <Finance p={p} visits={visits} />
+        ) : (
+          <Analytics visits={visits} today={today} paid={p.stats.paid} />
+        )}
+      </DetailLayout>
     </>
   );
 }
 
-function Edit({ p, onClose }: { p: Doc<"patients">; onClose: () => void }) {
+type Patient = NonNullable<FunctionReturnType<typeof api.patients.get>>;
+
+function Person({ p }: { p: Patient }) {
   const update = useMutation(api.patients.update);
+  const setPhoto = useMutation(api.patients.setPhoto);
+  const removePhoto = useMutation(api.patients.removePhoto);
   const auto = useAutosave(toForm(p), (f) => update({ id: p._id, ...fromForm(f) }), (f) => checkPerson(f, true));
+  const person = { value: auto.draft, onChange: (f: PersonForm) => auto.set(f, "pause") };
   return (
-    <Drawer title="Пациент" onClose={onClose} auto={auto}>
-      <div className="grid gap-3">
-        <PersonFields value={auto.draft} onChange={(f) => auto.set(f, "pause")} phoneRequired email />
-      </div>
-    </Drawer>
+    <PersonCard
+      name={fullName(p)}
+      photo={
+        <PersonPhoto
+          name={fullName(p)}
+          src={p.photo}
+          source={p.photoSource}
+          crop={p.photoCrop}
+          onSave={(x) => setPhoto({ id: p._id, ...x })}
+          onRemove={() => removePhoto({ id: p._id })}
+        />
+      }
+      auto={auto}
+      sections={[
+        {
+          label: "Пациент",
+          fields: (
+            <>
+              <NameFields {...person} />
+              <SexField {...person} />
+            </>
+          ),
+        },
+        {
+          label: "Личные данные",
+          fields: (
+            <>
+              <BirthField {...person} />
+              <IinField {...person} />
+              <ContactFields {...person} phoneRequired />
+            </>
+          ),
+        },
+      ]}
+    />
   );
 }
 
@@ -156,43 +164,40 @@ const DOCUMENT_HINT = {
 };
 const DOCUMENT = { analysis: "Анализ", exam: "Обследование", image: "Снимок", other: "Другое" };
 
-function MedCard({ p, today }: { p: Doc<"patients">; today: string }) {
+type Med = FunctionReturnType<typeof api.patients.medcard>;
+const ITEM = "w-full rounded-in bg-soft px-4 py-3 text-left transition hover:bg-navy-t";
+
+function MedCard({ p, today }: { p: Patient; today: string }) {
   const data = useQuery(api.patients.medcard, { id: p._id });
-  const [open, set] = useState<"health" | "note" | "prescription" | "document" | null>(null);
+  // Открытый дровер: новая запись ("new") или та, на которую нажали.
+  const [open, set] = useState<{ kind: "note" | "prescription" | "document"; id: string } | null>(null);
   const close = () => set(null);
-  const add = (k: typeof open, label = "Добавить") => (
-    <Btn sm variant="soft" icon={k === "health" ? Pencil : Plus} onClick={() => set(k)}>
-      {label}
+  const add = (kind: "note" | "prescription" | "document") => (
+    <Btn sm variant="soft" icon={Plus} className="max-sm:px-3" onClick={() => set({ kind, id: "new" })}>
+      Добавить
     </Btn>
   );
   return (
-    <div className="grid gap-4 xl:grid-cols-2">
-      <Card title="Особенности здоровья" action={add("health", "Изменить")}>
-        <dl className="grid gap-3">
-          {(Object.keys(HEALTH) as (keyof typeof HEALTH)[]).map((k) => (
-            <div key={k} className={k === "allergies" && p.allergies ? "rounded-in bg-red-t px-4 py-3" : "rounded-in bg-soft px-4 py-3"}>
-              <dt className="text-[13px] text-mut">{HEALTH[k]}</dt>
-              <dd className="whitespace-pre-line">{p[k] ?? "Не указаны"}</dd>
-            </div>
-          ))}
-        </dl>
-      </Card>
+    <div className="grid gap-4 xl:@min-[900px]:grid-cols-2">
+      <Health p={p} />
       <Card title="Медицинская история" action={add("note")}>
         {!data ? (
           <Loading rows={2} />
         ) : data.notes.length ? (
           <ul className="grid gap-2">
             {data.notes.map((n) => (
-              <li key={n._id} className="grid gap-1.5 rounded-in bg-soft px-4 py-3">
-                <span className="text-[12.5px] text-mut">{[dateLong(n.date), n.doctor].filter(Boolean).join(" · ")}</span>
-                {n.diagnosis && <b className="font-medium">{n.diagnosis}</b>}
-                {n.complaints && <p><span className="text-mut">Жалобы: </span>{n.complaints}</p>}
-                {n.conclusion && <p><span className="text-mut">Заключение: </span>{n.conclusion}</p>}
+              <li key={n._id}>
+                <button type="button" onClick={() => set({ kind: "note", id: n._id })} className={cx(ITEM, "grid gap-1.5")}>
+                  <span className="text-[12.5px] text-mut">{[dateLong(n.date), n.doctor].filter(Boolean).join(" · ")}</span>
+                  {n.diagnosis && <b className="font-medium">{n.diagnosis}</b>}
+                  {n.complaints && <span><span className="text-mut">Жалобы: </span>{n.complaints}</span>}
+                  {n.conclusion && <span><span className="text-mut">Заключение: </span>{n.conclusion}</span>}
+                </button>
               </li>
             ))}
           </ul>
         ) : (
-          <Empty title="Записей пока нет" text="Здесь будут жалобы, диагнозы и заключения врачей." />
+          <Empty title="Записей нет" />
         )}
       </Card>
       <Card title="Назначения" action={add("prescription")}>
@@ -201,18 +206,20 @@ function MedCard({ p, today }: { p: Doc<"patients">; today: string }) {
         ) : data.prescriptions.length ? (
           <ul className="grid gap-2">
             {data.prescriptions.map((n) => (
-              <li key={n._id} className="flex items-start gap-3 rounded-in bg-soft px-4 py-3">
-                <span className="min-w-0 flex-1">
-                  <b className="font-medium">{n.title}</b>
-                  {n.details && <span className="block">{n.details}</span>}
-                  <span className="block text-[12.5px] text-mut">{[dateLong(n.date), n.doctor].filter(Boolean).join(" · ")}</span>
-                </span>
-                <Tag>{PRESCRIPTION[n.kind]}</Tag>
+              <li key={n._id}>
+                <button type="button" onClick={() => set({ kind: "prescription", id: n._id })} className={cx(ITEM, "flex items-start gap-3")}>
+                  <span className="min-w-0 flex-1">
+                    <b className="font-medium">{n.title}</b>
+                    {n.details && <span className="block">{n.details}</span>}
+                    <span className="block text-[12.5px] text-mut">{[dateLong(n.date), n.doctor].filter(Boolean).join(" · ")}</span>
+                  </span>
+                  <Tag>{PRESCRIPTION[n.kind]}</Tag>
+                </button>
               </li>
             ))}
           </ul>
         ) : (
-          <Empty title="Назначений пока нет" text="Препараты, процедуры и рекомендации." />
+          <Empty title="Назначений нет" />
         )}
       </Card>
       <Card title="Документы" action={add("document")}>
@@ -221,59 +228,112 @@ function MedCard({ p, today }: { p: Doc<"patients">; today: string }) {
         ) : data.documents.length ? (
           <ul className="grid gap-2">
             {data.documents.map((x) => (
-              <li key={x._id}>
-                <a href={x.url ?? undefined} target="_blank" rel="noreferrer" className="flex items-center gap-3 rounded-in bg-soft px-4 py-3 hover:bg-navy-t">
-                  <Paperclip className="size-[18px] flex-none" />
-                  <span className="min-w-0 flex-1">
-                    <b className="block truncate font-medium">{x.name}</b>
-                    <span className="text-[12.5px] text-mut">{dateLong(clinicNow(x._creationTime).date)}</span>
-                  </span>
-                  <Tag>{DOCUMENT[x.kind]}</Tag>
-                </a>
-              </li>
+              <DocumentRow key={x._id} x={x} />
             ))}
           </ul>
         ) : (
-          <Empty title="Документов пока нет" text="Анализы, обследования, снимки и вложения." />
+          <Empty title="Документов нет" />
         )}
       </Card>
-      {open === "health" && <HealthForm p={p} onClose={close} />}
-      {open === "note" && <NoteForm id={p._id} today={today} onClose={close} />}
-      {open === "prescription" && <PrescriptionForm id={p._id} today={today} onClose={close} />}
-      {open === "document" && <DocumentForm id={p._id} onClose={close} />}
+      {open?.kind === "note" && <NoteForm id={p._id} note={data?.notes.find((n) => n._id === open.id)} today={today} onClose={close} />}
+      {open?.kind === "prescription" && (
+        <PrescriptionForm id={p._id} item={data?.prescriptions.find((n) => n._id === open.id)} today={today} onClose={close} />
+      )}
+      {open?.kind === "document" && <DocumentForm id={p._id} onClose={close} />}
     </div>
   );
 }
 
-/** Общая обёртка форм, которые добавляют запись в медкарту. */
-function FormDrawer({ title, onSubmit, onClose, children }: { title: string; onSubmit: () => Promise<unknown>; onClose: () => void; children: React.ReactNode }) {
+function Health({ p }: { p: Patient }) {
+  const save = useMutation(api.patients.setHealth);
+  const auto = useAutosave({ allergies: p.allergies ?? "", chronic: p.chronic ?? "", contraindications: p.contraindications ?? "" }, (f) => save({ id: p._id, ...f }));
+  return (
+    <Card title="Особенности здоровья" action={<SaveStatus auto={auto} />}>
+      <SaveError auto={auto} className="mb-3" />
+      <div className="grid gap-3" onBlur={auto.flush}>
+        {(Object.keys(HEALTH) as (keyof typeof HEALTH)[]).map((k) => (
+          <Field key={k} label={HEALTH[k]}>
+            <Area
+              rows={2}
+              placeholder={HEALTH_HINT[k]}
+              className={cx("field-sizing-content min-h-[68px]", k === "allergies" && auto.draft.allergies.trim() && "bg-red-t")}
+              value={auto.draft[k]}
+              onChange={(e) => auto.set({ [k]: e.target.value }, "pause")}
+            />
+          </Field>
+        ))}
+      </div>
+    </Card>
+  );
+}
+
+/** Название и вид правятся прямо в списке, файл открывает кнопка слева. */
+function DocumentRow({ x }: { x: Med["documents"][number] }) {
+  const save = useMutation(api.patients.updateDocument);
+  const auto = useAutosave({ name: x.name, kind: x.kind }, (f) => save({ id: x._id, ...f }), (f) => (f.name.trim() ? "" : "Укажите название документа"));
+  return (
+    <li className="grid gap-2 rounded-in bg-soft p-3" onBlur={auto.flush}>
+      <div className="flex flex-wrap items-center gap-2">
+        <a
+          href={x.url ?? undefined}
+          target="_blank"
+          rel="noreferrer"
+          aria-label={`Открыть файл: ${x.name}`}
+          title="Открыть файл"
+          className="grid size-10 flex-none place-items-center rounded-full bg-white transition hover:bg-navy-t"
+        >
+          <Paperclip className="size-[18px]" />
+        </a>
+        <Input
+          aria-label="Название документа"
+          placeholder={DOCUMENT_HINT[auto.draft.kind]}
+          className="h-10 min-w-[180px] flex-1 bg-white"
+          value={auto.draft.name}
+          onChange={(e) => auto.set({ name: e.target.value }, "pause")}
+        />
+        <div className="w-[160px] max-sm:w-full">
+          <Select aria-label="Вид документа" className="h-10 bg-white" value={auto.draft.kind} onChange={(e) => auto.set({ kind: e.target.value as typeof x.kind })}>
+            <Options of={DOCUMENT} />
+          </Select>
+        </div>
+      </div>
+      <div className="flex gap-3 px-1 text-[12.5px] text-mut">
+        <span className="mr-auto">{dateLong(clinicNow(x._creationTime).date)}</span>
+        <SaveStatus auto={auto} className="text-[12.5px]" />
+      </div>
+      <SaveError auto={auto} />
+    </li>
+  );
+}
+
+/** Общая обёртка форм медкарты. С auto запись уже есть и правки сохраняются сами, без него её создаёт кнопка. */
+function FormDrawer({
+  title,
+  auto,
+  onSubmit,
+  onClose,
+  children,
+}: {
+  title: string;
+  auto?: Autosave;
+  onSubmit: () => Promise<unknown>;
+  onClose: () => void;
+  children: React.ReactNode;
+}) {
   const { busy, run } = useAction();
   return (
-    <Drawer title={title} onClose={onClose} footer={<Btn type="submit" form="med" disabled={busy}>Добавить</Btn>}>
+    <Drawer title={title} onClose={onClose} auto={auto} footer={!auto && <Btn type="submit" form="med" disabled={busy}>Добавить</Btn>}>
       <form
         id="med"
         className="grid gap-4"
         onSubmit={async (e) => {
           e.preventDefault();
+          if (auto) return void auto.flush();
           if ((await run(onSubmit, "Добавлено")) !== undefined) onClose();
         }}
       >
         {children}
       </form>
-    </Drawer>
-  );
-}
-
-function HealthForm({ p, onClose }: { p: Doc<"patients">; onClose: () => void }) {
-  const save = useMutation(api.patients.setHealth);
-  const auto = useAutosave({ allergies: p.allergies ?? "", chronic: p.chronic ?? "", contraindications: p.contraindications ?? "" }, (f) => save({ id: p._id, ...f }));
-  return (
-    <Drawer title="Особенности здоровья" onClose={onClose} auto={auto}>
-      {(Object.keys(HEALTH) as (keyof typeof HEALTH)[]).map((k) => (
-        <Field key={k} label={HEALTH[k]}>
-          <Area placeholder={HEALTH_HINT[k]} value={auto.draft[k]} onChange={(e) => auto.set({ [k]: e.target.value }, "pause")} />
-        </Field>
-      ))}
     </Drawer>
   );
 }
@@ -300,43 +360,63 @@ function DoctorAndDate({ value, onChange }: { value: { doctorId: string; date: s
 }
 const optDoctor = (id: string) => (id ? (id as Id<"doctors">) : undefined);
 
-function NoteForm({ id, today, onClose }: { id: Id<"patients">; today: string; onClose: () => void }) {
-  const [initial] = useState({ doctorId: "", date: today, complaints: "", diagnosis: "", conclusion: "" });
-  const [f, set] = useState(initial);
+function NoteForm({ id, note, today, onClose }: { id: Id<"patients">; note?: Med["notes"][number]; today: string; onClose: () => void }) {
+  const [initial] = useState({
+    doctorId: (note?.doctorId ?? "") as string,
+    date: note?.date ?? today,
+    complaints: note?.complaints ?? "",
+    diagnosis: note?.diagnosis ?? "",
+    conclusion: note?.conclusion ?? "",
+  });
   const add = useMutation(api.patients.addNote);
+  const update = useMutation(api.patients.updateNote);
+  const args = (f: typeof initial) => ({ ...f, doctorId: optDoctor(f.doctorId) });
+  const auto = useAutosave(initial, note ? (f) => update({ id: note._id, ...args(f) }) : null, (f) => !f.date ? "Укажите дату" : f.complaints.trim() || f.diagnosis.trim() || f.conclusion.trim() ? "" : "Заполните хотя бы одно поле");
+  const f = auto.draft;
+  const set = (p: Partial<typeof initial>) => auto.set(p, "pause");
   return (
-    <FormDrawer title="Запись в медкарту" onClose={onClose} onSubmit={() => add({ ...f, doctorId: optDoctor(f.doctorId), patientId: id })}>
-      <DoctorAndDate value={f} onChange={(v) => set({ ...f, ...v })} />
+    <FormDrawer title={note ? "Запись в медкарте" : "Новая запись в медкарту"} auto={note && auto} onClose={onClose} onSubmit={() => add({ patientId: id, ...args(f) })}>
+      <DoctorAndDate value={f} onChange={(v) => set(v)} />
       <Field label="Жалобы">
-        <Area placeholder="Что беспокоит и как давно" value={f.complaints} onChange={(e) => set({ ...f, complaints: e.target.value })} />
+        <Area placeholder="Что беспокоит и как давно" value={f.complaints} onChange={(e) => set({ complaints: e.target.value })} />
       </Field>
       <Field label="Диагноз">
-        <Input placeholder="Например, J06.9, ОРВИ" value={f.diagnosis} onChange={(e) => set({ ...f, diagnosis: e.target.value })} />
+        <Input placeholder="Например, J06.9, ОРВИ" value={f.diagnosis} onChange={(e) => set({ diagnosis: e.target.value })} />
       </Field>
       <Field label="Заключение врача">
-        <Area rows={5} placeholder="Результаты осмотра и рекомендации" value={f.conclusion} onChange={(e) => set({ ...f, conclusion: e.target.value })} />
+        <Area rows={5} placeholder="Результаты осмотра и рекомендации" value={f.conclusion} onChange={(e) => set({ conclusion: e.target.value })} />
       </Field>
     </FormDrawer>
   );
 }
 
-function PrescriptionForm({ id, today, onClose }: { id: Id<"patients">; today: string; onClose: () => void }) {
-  const [initial] = useState({ doctorId: "", date: today, kind: "drug" as keyof typeof PRESCRIPTION, title: "", details: "" });
-  const [f, set] = useState(initial);
+function PrescriptionForm({ id, item, today, onClose }: { id: Id<"patients">; item?: Med["prescriptions"][number]; today: string; onClose: () => void }) {
+  const [initial] = useState({
+    doctorId: (item?.doctorId ?? "") as string,
+    date: item?.date ?? today,
+    kind: item?.kind ?? ("drug" as keyof typeof PRESCRIPTION),
+    title: item?.title ?? "",
+    details: item?.details ?? "",
+  });
   const add = useMutation(api.patients.addPrescription);
+  const update = useMutation(api.patients.updatePrescription);
+  const args = (f: typeof initial) => ({ ...f, doctorId: optDoctor(f.doctorId) });
+  const auto = useAutosave(initial, item ? (f) => update({ id: item._id, ...args(f) }) : null, (f) => !f.date ? "Укажите дату" : f.title.trim() ? "" : "Укажите назначение");
+  const f = auto.draft;
+  const set = (p: Partial<typeof initial>) => auto.set(p, "pause");
   return (
-    <FormDrawer title="Новое назначение" onClose={onClose} onSubmit={() => add({ ...f, doctorId: optDoctor(f.doctorId), patientId: id })}>
-      <DoctorAndDate value={f} onChange={(v) => set({ ...f, ...v })} />
+    <FormDrawer title={item ? "Назначение" : "Новое назначение"} auto={item && auto} onClose={onClose} onSubmit={() => add({ patientId: id, ...args(f) })}>
+      <DoctorAndDate value={f} onChange={(v) => set(v)} />
       <Field label="Вид">
-        <Select value={f.kind} onChange={(e) => set({ ...f, kind: e.target.value as typeof f.kind })}>
+        <Select value={f.kind} onChange={(e) => set({ kind: e.target.value as typeof f.kind })}>
           <Options of={PRESCRIPTION} />
         </Select>
       </Field>
       <Field label="Назначение">
-        <Input required placeholder={PRESCRIPTION_HINT[f.kind][0]} value={f.title} onChange={(e) => set({ ...f, title: e.target.value })} />
+        <Input required placeholder={PRESCRIPTION_HINT[f.kind][0]} value={f.title} onChange={(e) => set({ title: e.target.value })} />
       </Field>
       <Field label="Как применять">
-        <Area placeholder={PRESCRIPTION_HINT[f.kind][1]} value={f.details} onChange={(e) => set({ ...f, details: e.target.value })} />
+        <Area placeholder={PRESCRIPTION_HINT[f.kind][1]} value={f.details} onChange={(e) => set({ details: e.target.value })} />
       </Field>
     </FormDrawer>
   );
@@ -407,9 +487,9 @@ function Visits({ visits, today }: { visits: Visit[]; today: string }) {
   return (
     <>
       <Card title="Предстоящие визиты">
-        {next.length ? table(next) : <Empty title="Нет предстоящих записей" text="Записать пациента можно в расписании." />}
+        {next.length ? table(next) : <Empty title="Визитов нет" />}
       </Card>
-      <Card title="История визитов">{past.length ? table(past) : <Empty title="Визитов ещё не было" />}</Card>
+      <Card title="История визитов">{past.length ? table(past) : <Empty title="Визитов нет" />}</Card>
       {open && <AppointmentDrawer target={{ id: open }} onClose={() => set(null)} />}
     </>
   );
@@ -433,7 +513,7 @@ function Finance({ p, visits }: { p: Doc<"patients">; visits: Visit[] }) {
       </div>
       <Card title="Погашение задолженности">
         {debts.length ? (
-          <div className="grid gap-3 lg:grid-cols-2">
+          <div className="grid gap-3 lg:max-xl:grid-cols-2 xl:@min-[760px]:grid-cols-2">
             {debts.map((v) => (
               <div key={v._id} className="grid content-start gap-3 rounded-in p-4 shadow-[inset_0_0_0_1px_var(--color-line-2)]">
                 <div>
@@ -455,7 +535,7 @@ function Finance({ p, visits }: { p: Doc<"patients">; visits: Visit[] }) {
       </Card>
       <Card title="История платежей">
         {ops.length ? (
-          <Table head={["Дата и время", "Услуга и визит", "Врач", "Способ", "Сотрудник", ["Сумма", "right"]]} min={860}>
+          <Table head={["Дата и время", "Услуга и визит", "Врач", "Способ", "Сотрудник", ["Сумма", "right"]]} min={740}>
             {ops.map((o) => (
               <Row key={o._id}>
                 <Cell className="num whitespace-nowrap">{dateTime(o.at)}</Cell>
@@ -473,7 +553,7 @@ function Finance({ p, visits }: { p: Doc<"patients">; visits: Visit[] }) {
             ))}
           </Table>
         ) : (
-          <Empty title="Платежей пока нет" text="Оплата появится здесь сразу после фиксации в записи." />
+          <Empty title="Платежей нет" />
         )}
       </Card>
     </>
@@ -500,7 +580,7 @@ function Analytics({ visits, today, paid }: { visits: Visit[]; today: string; pa
         <Kpi label="Средний чек">{money(paidVisits ? Math.round(paid / paidVisits) : 0)}</Kpi>
         <Kpi label="Общая сумма оплат">{money(paid)}</Kpi>
       </div>
-      <div className="grid gap-4 xl:grid-cols-2">
+      <div className="grid gap-4 xl:@min-[700px]:grid-cols-2">
         <Card title="Посещения за 6 месяцев">
           <Columns
             format={(n) => plural(n, "визит", "визита", "визитов")}

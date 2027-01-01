@@ -86,7 +86,7 @@ function Dates({ range, today, onChange }: { range: Range; today: string; onChan
       –
       <DateInput aria-label="По дату" {...field} value={range.to} min={range.from} onChange={(to) => onChange({ to })} />
       {quick.map(([label, r]) => (
-        <Btn key={label} variant={r.from === range.from && r.to === range.to ? "sec" : "white"} onClick={() => onChange(r)}>
+        <Btn key={label} className="max-md:flex-1" variant={r.from === range.from && r.to === range.to ? "sec" : "white"} onClick={() => onChange(r)}>
           {label}
         </Btn>
       ))}
@@ -116,7 +116,7 @@ const Totals = ({ items }: { items: [string, number][] }) => (
 );
 
 const NoRows = ({ any, what }: { any: boolean; what: string }) => (
-  <Empty title={any ? "Ничего не нашли" : `За этот период ${what} нет`} text={any ? "Измените запрос или фильтры." : "Выберите другой период."} />
+  <Empty title={any ? "Ничего не нашли" : `${what} нет`} />
 );
 
 /* ---------- Доходы ---------- */
@@ -185,7 +185,7 @@ function IncomeTab({ range, dates }: TabProps) {
             ))}
           </Table>
         ) : (
-          <NoRows any={rows.length > 0} what="поступлений" />
+          <NoRows any={rows.length > 0} what="Поступлений" />
         )}
       </Card>
       {row && <IncomeDrawer key={row._id} r={row} onClose={() => open(null)} />}
@@ -340,7 +340,7 @@ function ExpensesTab({ range, today, dates, action, onAction }: TabProps) {
             ))}
           </Table>
         ) : (
-          <NoRows any={rows.length > 0} what="расходов" />
+          <NoRows any={rows.length > 0} what="Расходов" />
         )}
       </Card>
       {action === "categories" && categories && (
@@ -505,7 +505,7 @@ function SalariesTab({ range, today, dates, action, onAction }: TabProps) {
             ))}
           </Table>
         ) : (
-          <NoRows any={rows.length > 0} what="выплат" />
+          <NoRows any={rows.length > 0} what="Выплат" />
         )}
       </Card>
       {(action === "add" || row) && (

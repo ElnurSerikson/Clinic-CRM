@@ -98,7 +98,7 @@ export function useStaff() {
 
 export function useUpload() {
   const url = useMutation(api.files.uploadUrl);
-  return async (file: File) => {
+  return async (file: Blob) => {
     if (file.size > 20 * 1024 * 1024) throw new ConvexError("Файл больше 20 МБ");
     const r = await fetch(await url(), {
       method: "POST",

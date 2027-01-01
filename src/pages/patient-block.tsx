@@ -30,7 +30,7 @@ export function PatientBlock({
         {chosen ? (
           <div className="grid animate-[shade-in_.25s_ease-out] gap-3">
             <div className="flex items-center gap-3">
-              <Avatar name={chosen.name} size="size-10 text-[13px] [&>*]:bg-white" />
+              <Avatar name={chosen.name} src={chosen.photo} size="size-10 text-[13px] [&>*]:bg-white" />
               <div className="min-w-0 flex-1">
                 <b className="font-medium">{chosen.name}</b>
                 <p className="text-[12.5px] text-mut">
@@ -101,7 +101,7 @@ export function PatientBlock({
           onClick={() => onChange(p._id)}
           className="group flex items-center gap-3 rounded-in bg-soft px-3 py-2 text-left hover:bg-navy-t"
         >
-          <Avatar name={p.name} />
+          <Avatar name={p.name} src={p.photo} />
           <span className="min-w-0">
             <b className="block font-medium">{p.name}</b>
             <span className="num block text-[12.5px] text-mut">

@@ -1,31 +1,35 @@
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { ConvexError } from "convex/values";
-import { CalendarDays, ChartColumn, ChevronLeft, ChevronRight, Pencil, Plus, Tags, Trash2, UsersRound } from "lucide-react";
+import { BriefcaseMedical, ChartColumn, Plus, Tags, Trash2, UsersRound } from "lucide-react";
 import { useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
-import { addDays, weekday, type WorkDay } from "../../convex/lib/schedule";
-import { dateLong, dateShort, dateTiny, duration, EXCEPTION, money, month, phone, plural, SEX, time, VISIT_TYPE, years } from "../lib/format";
-import { useAutosave } from "../lib/autosave";
-import { useAction, useLast, useMedia, useNow, useUpload } from "../lib/hooks";
+import type { WorkDay } from "../../convex/lib/schedule";
+import { dateShort, duration, EXCEPTION, money, month, phone, plural, time, VISIT_TYPE } from "../lib/format";
+import { useAutosave, type Autosave } from "../lib/autosave";
+import { useAction, useLast, useNow } from "../lib/hooks";
 import { Columns, Ranks } from "../ui/chart";
 import { DateInput } from "../ui/date-picker";
 import { Drawer } from "../ui/overlay";
 import { Picker } from "../ui/picker";
+import { SaveError, SaveStatus } from "../ui/save-status";
 import { PageHead } from "../ui/toolbar";
 import { Options, Select } from "../ui/select";
 import { TimeInput } from "../ui/time-picker";
-import { Avatar, Btn, Card, Cell, Empty, Field, IconBtn, Info, Input, Kpi, Loading, Row, Segmented, Table, Tabs, Tag } from "../ui/ui";
-import { AppointmentDrawer, type Target } from "./appointment-drawer";
+import { Btn, Card, Cell, Empty, Field, IconBtn, Input, Kpi, Loading, Note, Row, Segmented, Table, Tabs } from "../ui/ui";
 import { BookingsDialog, type Booking } from "./bookings-dialog";
-import { CalendarGrid } from "./calendar-grid";
-import { DoctorForm } from "./doctors";
+import { checkDoctor, DoctorFields, fromDoctor, toDoctor, type DoctorDraft } from "./doctor-fields";
+import { fullName } from "../../convex/lib/model";
+import { DetailLayout } from "./detail-layout";
+import { PersonCard } from "./person-card";
+import { PersonPhoto } from "./person-photo";
+import { BirthField, ContactFields, IinField, NameFields, SexField, type PersonForm } from "./person-fields";
 
 type D = NonNullable<FunctionReturnType<typeof api.doctors.get>>;
 const TABS = {
-  schedule: { label: "Расписание", icon: CalendarDays },
+  work: { label: "Специальность", icon: BriefcaseMedical },
   services: { label: "Услуги", icon: Tags },
   patients: { label: "Пациенты", icon: UsersRound },
   analytics: { label: "Аналитика", icon: ChartColumn },
@@ -33,25 +37,15 @@ const TABS = {
 type Tab = keyof typeof TABS;
 const DAYS = ["Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье"];
 
-const BACK = { to: "/doctors", label: "К списку врачей" };
+const HEAD = { title: "Врачи", back: "/doctors" };
 
 export function DoctorPage() {
   const { id = "" } = useParams();
   const d = useQuery(api.doctors.get, { id });
-  const { date: today } = useNow();
-  const [params, setParams] = useSearchParams();
-  const raw = params.get("tab") ?? "";
-  const tab: Tab = raw in TABS ? (raw as Tab) : "schedule";
-  const [editing, edit] = useState(false);
-  const setPhoto = useMutation(api.doctors.setPhoto);
-  const upload = useUpload();
-  const { run } = useAction();
-  const narrow = !useMedia("(min-width: 768px)");
-
   if (!d)
     return (
       <>
-        <PageHead title="Врач" back={BACK} />
+        <PageHead {...HEAD} />
         {d === undefined ? (
           <Loading />
         ) : (
@@ -61,99 +55,163 @@ export function DoctorPage() {
         )}
       </>
     );
-  const name = [d.lastName, d.firstName, d.middleName].filter(Boolean).join(" ");
-  const exp = d.practiceSince && Number(today.slice(0, 4)) - d.practiceSince;
-  // На телефоне анкета высокая: вкладки стоят под ней, рядом со своим содержимым.
-  const tabs = <Tabs tabs={TABS} value={tab} onChange={(t) => setParams(t === "schedule" ? {} : { tab: t }, { replace: true })} />;
   return (
     <>
-      <PageHead title={name} back={BACK} bar={!narrow && tabs}>
-        <Btn icon={Pencil} onClick={() => edit(true)}>
-          Изменить
-        </Btn>
-      </PageHead>
-      <Card>
-        <div className="flex flex-wrap items-start gap-5">
-          <Avatar
-            name={name}
-            src={d.photo}
-            size="size-24 text-2xl"
-            onPick={(f) => run(async () => setPhoto({ id: d._id, storageId: await upload(f) }), "Фото обновлено")}
-          />
-          <div className="min-w-0 flex-1 basis-72">
-            <div className="flex flex-wrap items-center gap-3">
-              <p className="text-[17px]">
-                {d.specialization}
-                {exp !== undefined && <span className="text-mut"> · стаж {exp ? years(exp) : "меньше года"}</span>}
-              </p>
-              <Tag tone={d.active ? "ok" : "soft"}>{d.active ? "Активен" : "Неактивен"}</Tag>
-            </div>
-            <dl className="mt-4 grid grid-cols-[repeat(auto-fill,minmax(170px,1fr))] gap-x-4 gap-y-3">
-              <Info label="Дата рождения">{dateLong(d.birthDate)}</Info>
-              <Info label="Пол">{d.sex && SEX[d.sex]}</Info>
-              <Info label="ИИН">{d.iin}</Info>
-              <Info label="Телефон">{phone(d.phone)}</Info>
-              <Info label="Email">{d.email}</Info>
-              <Info label="Дата трудоустройства">{dateLong(d.hiredAt)}</Info>
-            </dl>
-          </div>
-        </div>
-      </Card>
-      {narrow && tabs}
-      {tab === "schedule" && <Schedule d={d} today={today} />}
-      {tab === "services" && <Services d={d} />}
-      {tab === "patients" && <Patients d={d} />}
-      {tab === "analytics" && <Analytics d={d} today={today} />}
-      {editing && <DoctorForm doctor={d} onClose={() => edit(false)} />}
+      <PageHead {...HEAD} />
+      <Doctor key={d._id} d={d} />
     </>
   );
 }
 
-/* ---------- Расписание ---------- */
+function Doctor({ d }: { d: D }) {
+  const { date: today } = useNow();
+  const [params, setParams] = useSearchParams();
+  const raw = params.get("tab") ?? "";
+  const tab: Tab = raw in TABS ? (raw as Tab) : "work";
+  const save = useMutation(api.doctors.save);
+  // Карточка слева и рабочие поля в табе — одна форма с общим сохранением: иначе одно затирало бы другое.
+  const auto = useAutosave(toDoctor(d), (f) => save({ id: d._id, ...fromDoctor(f) }), checkDoctor);
+  // Статус и ошибку показываем там, где правили последним; если этот таб закрыт — в карточке.
+  const [inWork, setInWork] = useState(false);
+  const form = (work: boolean): Form => ({
+    ...auto,
+    status: work === (inWork && tab === "work") ? auto.status : "idle",
+    set: (p, when) => {
+      setInWork(work);
+      auto.set(p, when);
+    },
+  });
+  return (
+    <DetailLayout
+      tab={tab}
+      card={<Person d={d} form={form(false)} />}
+      tabs={<Tabs tabs={TABS} value={tab} onChange={(t) => setParams(t === "work" ? {} : { tab: t }, { replace: true })} />}
+    >
+      {tab === "work" && (
+        <>
+          <Work d={d} form={form(true)} />
+          <WorkHours d={d} today={today} />
+        </>
+      )}
+      {tab === "services" && <Services d={d} />}
+      {tab === "patients" && <Patients d={d} />}
+      {tab === "analytics" && <Analytics d={d} today={today} />}
+    </DetailLayout>
+  );
+}
+
+type Form = Autosave & { draft: DoctorDraft; set: (p: Partial<DoctorDraft>, when?: "pause") => void };
+
+function Person({ d, form }: { d: D; form: Form }) {
+  const setPhoto = useMutation(api.doctors.setPhoto);
+  const removePhoto = useMutation(api.doctors.removePhoto);
+  const person = { value: form.draft.person, onChange: (x: PersonForm) => form.set({ person: x }, "pause") };
+  return (
+    <PersonCard
+      name={fullName(d)}
+      photo={
+        <PersonPhoto
+          name={fullName(d)}
+          src={d.photo}
+          source={d.photoSource}
+          crop={d.photoCrop}
+          onSave={(x) => setPhoto({ id: d._id, ...x })}
+          onRemove={() => removePhoto({ id: d._id })}
+        />
+      }
+      auto={form}
+      sections={[
+        {
+          label: "Врач",
+          fields: (
+            <>
+              <NameFields {...person} />
+              <SexField {...person} />
+            </>
+          ),
+        },
+        {
+          label: "Личные данные",
+          fields: (
+            <>
+              <BirthField {...person} />
+              <IinField {...person} />
+              <ContactFields {...person} />
+            </>
+          ),
+        },
+      ]}
+    />
+  );
+}
+
+/* ---------- Специальность ---------- */
+
+const ACTIVE = { on: "Активен", off: "Неактивен" };
+
+function Work({ d, form }: { d: D; form: Form }) {
+  const booked = useQuery(api.doctors.upcoming, { id: d._id });
+  const [asking, ask] = useState(false);
+  const { draft: f, set } = form;
+  return (
+    <Card>
+      <div role="group" aria-label="Специальность" className="relative grid gap-3 @min-[480px]:grid-cols-2 @min-[760px]:grid-cols-4" onBlur={form.flush}>
+        <SaveStatus auto={form} className="absolute -top-[18px] right-0 text-xs" />
+        <DoctorFields value={f} set={set}>
+          <Field label="Статус">
+            <Select
+              disabled={!booked}
+              value={f.active ? "on" : "off"}
+              onChange={(e) => {
+                const active = e.target.value === "on";
+                if (!active && booked?.length) ask(true);
+                else set({ active });
+              }}
+            >
+              <Options of={ACTIVE} />
+            </Select>
+          </Field>
+        </DoctorFields>
+      </div>
+      <SaveError auto={form} className="mt-4" />
+      {asking && !!booked?.length && (
+        <BookingsDialog
+          title="К врачу записаны пациенты"
+          text={`${plural(booked.length, "ожидаемая запись", "ожидаемые записи", "ожидаемых записей")}. Если выключить врача, они пропадут из общего расписания, но не отменятся. Перенести или отменить их можно на странице пациента, в «Посещениях».`}
+          list={booked}
+          back="Отмена"
+          confirm="Выключить врача"
+          onConfirm={() => {
+            ask(false);
+            set({ active: false });
+          }}
+          onClose={() => ask(false)}
+        />
+      )}
+    </Card>
+  );
+}
 
 /** Записи, которые окажутся вне графика. Единственное место, где сохранение графика переспрашивает. */
 const Conflicts = ({ back = "Вернуться", ...p }: { list: Booking[]; busy?: boolean; back?: string; onConfirm: () => void; onClose: () => void }) => (
   <BookingsDialog
     title="Есть записи вне графика"
-    text="На это время уже записаны пациенты. Записи останутся в календаре, их нужно будет перенести или отменить вручную."
+    text="На это время уже записаны пациенты. Записи останутся в расписании, их нужно будет перенести или отменить вручную."
     back={back}
     confirm="Всё равно сохранить"
     {...p}
   />
 );
 
-function Schedule({ d, today }: { d: D; today: string }) {
-  const [form, setForm] = useState<"week" | "exception" | null>(null);
+function WorkHours({ d, today }: { d: D; today: string }) {
+  const [adding, setAdding] = useState(false);
   const remove = useMutation(api.doctors.removeException);
   const { busy, run } = useAction();
   return (
     <>
-      <div className="grid gap-4 xl:grid-cols-2">
-        <Card title="Рабочий график" action={<Btn sm variant="soft" icon={Pencil} onClick={() => setForm("week")}>Изменить</Btn>}>
-          <ul className="num grid gap-1.5">
-            {DAYS.map((name, i) => {
-              const w = d.week.find((x) => x.day === i + 1);
-              return (
-                <li key={name} className="flex flex-wrap gap-x-3">
-                  <span className="w-28 text-mut">{name}</span>
-                  {w ? (
-                    <>
-                      <span>
-                        {time(w.start)}–{time(w.end)}
-                      </span>
-                      {w.breaks.length > 0 && (
-                        <span className="text-mut">перерыв {w.breaks.map((b) => `${time(b.start)}–${time(b.end)}`).join(", ")}</span>
-                      )}
-                    </>
-                  ) : (
-                    <span className="text-mut">Выходной</span>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        </Card>
-        <Card title="Исключения" action={<Btn sm variant="soft" icon={Plus} onClick={() => setForm("exception")}>Добавить</Btn>}>
+      <div className="grid items-start gap-4 xl:@min-[980px]:grid-cols-[minmax(0,1fr)_300px]">
+        <WeekCard d={d} />
+        <Card title="Исключения" action={<Btn sm variant="soft" icon={Plus} onClick={() => setAdding(true)}>Добавить</Btn>}>
           {d.exceptions.length ? (
             <ul className="grid gap-2">
               {d.exceptions.map((e) => (
@@ -172,135 +230,115 @@ function Schedule({ d, today }: { d: D; today: string }) {
               ))}
             </ul>
           ) : (
-            <Empty title="Исключений нет" text="Отпуск, больничный, выходной или другие часы работы." />
+            <Empty title="Исключений нет" />
           )}
         </Card>
       </div>
-      <WeekCalendar d={d} today={today} />
-      {form === "week" && <WeekForm d={d} onClose={() => setForm(null)} />}
-      {form === "exception" && <ExceptionForm d={d} today={today} onClose={() => setForm(null)} />}
+      {adding && <ExceptionForm d={d} today={today} onClose={() => setAdding(false)} />}
     </>
   );
 }
 
-function WeekCalendar({ d, today }: { d: D; today: string }) {
-  const monday = (x: string) => addDays(x, 1 - weekday(x));
-  const [from, setFrom] = useState(monday(today));
-  const [target, open] = useState<Target | null>(null);
-  const now = useNow();
-  const days = useLast(useQuery(api.doctors.week, { id: d._id, from }));
-  // Списки для новой записи загружаем заранее, чтобы дровер открывался сразу с формой.
-  useQuery(api.appointments.options);
+/** Почему график нельзя сохранить. Правила те же, что на сервере. */
+const checkWeek = (week: WorkDay[]) =>
+  week.some((w) => w.start >= w.end)
+    ? "Проверьте часы работы"
+    : week.some((w) => w.breaks.some((b) => b.start >= b.end || b.start < w.start || b.end > w.end))
+      ? "Перерыв должен быть внутри рабочего дня"
+      : "";
+
+const LUNCH = { start: 780, end: 840 };
+
+/** Два времени через тире. Иконки часов скрыты: список открывается нажатием на само поле. */
+function Hours({ label, start, end, onChange }: { label: string; start: number; end: number; onChange: (p: { start?: number; end?: number }) => void }) {
+  const field = { className: "w-[68px] flex-none", inputClassName: "h-9 px-0 text-center" };
   return (
-    <Card className="p-0">
-      <div className="flex flex-wrap items-center gap-2 px-5 pt-5">
-        <h2 className="mr-auto text-[17px]">
-          Календарь записей
-          <span className="ml-2 text-[13px] font-normal text-mut">
-            {dateShort(from)} – {dateShort(addDays(from, 6))}
-          </span>
-        </h2>
-        <IconBtn icon={ChevronLeft} label="Предыдущая неделя" className="bg-soft" onClick={() => setFrom(addDays(from, -7))} />
-        <IconBtn icon={ChevronRight} label="Следующая неделя" className="bg-soft" onClick={() => setFrom(addDays(from, 7))} />
-        <Btn sm variant="soft" disabled={from === monday(today)} onClick={() => setFrom(monday(today))}>
-          Эта неделя
-        </Btn>
-      </div>
-      {days ? (
-        <CalendarGrid
-          colMin={116}
-          className="[--around:200px] md:[--around:216px]"
-          columns={days.map((x) => ({
-            key: x.date,
-            work: d.active ? x.work : [],
-            appointments: x.appointments,
-            head: (
-              <span className={x.date === today ? "rounded-full bg-sec px-3 py-1 text-white" : "px-1 py-1"}>{dateTiny(x.date)}</span>
-            ),
-          }))}
-          nowMinute={undefined}
-          onSlot={(date, start) => open({ date, start, doctorId: d._id })}
-          onOpen={(id) => open({ id })}
-        />
-      ) : (
-        <div className="p-5">
-          <Loading />
-        </div>
-      )}
-      <span className="sr-only">Сейчас {time(now.minute)}</span>
-      {target && <AppointmentDrawer target={target} onClose={() => open(null)} />}
-    </Card>
+    <span className="flex items-center gap-1.5 [&_button]:hidden">
+      <TimeInput {...field} aria-label={`${label}: начало`} value={start} onChange={(x) => onChange({ start: x })} />
+      –
+      <TimeInput {...field} aria-label={`${label}: конец`} value={end} onChange={(x) => onChange({ end: x })} />
+    </span>
   );
 }
 
-function WeekForm({ d, onClose }: { d: D; onClose: () => void }) {
+function WeekCard({ d }: { d: D }) {
   const [list, setList] = useState<Booking[]>([]);
   const force = useRef(false);
   const save = useMutation(api.doctors.setWeek);
-  const auto = useAutosave({ week: d.week }, async ({ week }) => {
-    const sure = force.current;
-    force.current = false;
-    const r = await save({ id: d._id, week, force: sure });
-    if (!r.length) return;
-    setList(r);
-    throw new ConvexError("На это время уже записаны пациенты");
-  });
+  const auto = useAutosave(
+    { week: d.week },
+    async ({ week }) => {
+      const sure = force.current;
+      force.current = false;
+      const r = await save({ id: d._id, week, force: sure });
+      if (!r.length) return;
+      setList(r);
+      throw new ConvexError("На это время уже записаны пациенты");
+    },
+    (f) => checkWeek(f.week),
+  );
   const { week } = auto.draft;
-  const set = (week: WorkDay[], when?: "pause") => auto.set({ week }, when);
+  const set = (next: WorkDay[], when?: "pause") => auto.set({ week: next }, when);
   const patch = (day: number, p: Partial<WorkDay>, when?: "pause") => set(week.map((w) => (w.day === day ? { ...w, ...p } : w)), when);
   return (
-    <Drawer title="Рабочий график" onClose={onClose} auto={auto}>
-      <div className="grid gap-2">
+    <Card title="Рабочий график" action={<SaveStatus auto={auto} />}>
+      <SaveError auto={auto} className="mb-3" />
+      <ul className="grid divide-y divide-line" onBlur={auto.flush}>
         {DAYS.map((name, i) => {
           const day = i + 1;
           const w = week.find((x) => x.day === day);
+          const addBreak = w && (
+            <IconBtn icon={Plus} className="size-9" label={`${name}: добавить перерыв`} onClick={() => patch(day, { breaks: [...w.breaks, LUNCH] })} />
+          );
           return (
-            <div key={name} className="grid gap-2 rounded-in p-3 shadow-[inset_0_0_0_1px_var(--color-line)]">
-              <div className="flex min-h-10 flex-wrap items-center gap-2">
-                <label className="mr-auto flex items-center gap-3">
-                  <input
-                    type="checkbox"
-                    className="size-[18px] accent-navy"
-                    checked={!!w}
-                    onChange={(e) =>
-                      set(
-                        e.target.checked
-                          ? [...week, { day, start: 540, end: 1080, breaks: [{ start: 780, end: 840 }] }].sort((a, b) => a.day - b.day)
-                          : week.filter((x) => x.day !== day),
-                      )
-                    }
-                  />
-                  {name}
-                </label>
-                {w && (
-                  <>
-                    <TimeInput className="w-[104px] flex-none" inputClassName="h-10 pl-3" aria-label={`${name}: начало`} value={w.start} onChange={(start) => patch(day, { start }, "pause")} />
-                    –
-                    <TimeInput className="w-[104px] flex-none" inputClassName="h-10 pl-3" aria-label={`${name}: конец`} value={w.end} onChange={(end) => patch(day, { end }, "pause")} />
-                  </>
-                )}
-              </div>
-              {w?.breaks.map((b, n) => {
-                const change = (p: Partial<typeof b>) => patch(day, { breaks: w.breaks.map((x, k) => (k === n ? { ...x, ...p } : x)) }, "pause");
-                return (
-                  <div key={n} className="flex items-center justify-end gap-2">
-                    <span className="text-[13px] text-mut">Перерыв</span>
-                    <TimeInput className="w-[104px] flex-none" inputClassName="h-10 pl-3" aria-label={`${name}: начало перерыва`} value={b.start} onChange={(start) => change({ start })} />
-                    –
-                    <TimeInput className="w-[104px] flex-none" inputClassName="h-10 pl-3" aria-label={`${name}: конец перерыва`} value={b.end} onChange={(end) => change({ end })} />
-                    <IconBtn icon={Trash2} className="" label="Убрать перерыв" onClick={() => patch(day, { breaks: w.breaks.filter((_, k) => k !== n) })} />
+            <li key={name} className="flex flex-wrap items-start gap-x-6 gap-y-1.5 py-1.5 first:pt-0 last:pb-0">
+              <label className="flex h-9 w-[122px] flex-none items-center gap-2.5">
+                <input
+                  type="checkbox"
+                  className="size-[18px] accent-navy"
+                  checked={!!w}
+                  onChange={(e) =>
+                    set(
+                      e.target.checked
+                        ? [...week, { day, start: 540, end: 1080, breaks: [LUNCH] }].sort((a, b) => a.day - b.day)
+                        : week.filter((x) => x.day !== day),
+                    )
+                  }
+                />
+                {name}
+              </label>
+              {w ? (
+                <>
+                  <Hours label={name} start={w.start} end={w.end} onChange={(p) => patch(day, p, "pause")} />
+                  <div className="grid gap-1.5 max-sm:w-full">
+                    {w.breaks.map((b, n) => (
+                      <div key={n} className="flex items-center gap-1.5">
+                        <span className="mr-auto pr-1 text-[13px] text-mut">Перерыв</span>
+                        <Hours
+                          label={`${name}, перерыв`}
+                          start={b.start}
+                          end={b.end}
+                          onChange={(p) => patch(day, { breaks: w.breaks.map((x, k) => (k === n ? { ...x, ...p } : x)) }, "pause")}
+                        />
+                        <IconBtn icon={Trash2} className="size-9" label={`${name}: убрать перерыв`} onClick={() => patch(day, { breaks: w.breaks.filter((_, k) => k !== n) })} />
+                        {n === w.breaks.length - 1 ? addBreak : <span className="w-9" />}
+                      </div>
+                    ))}
+                    {!w.breaks.length && (
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[13px] text-mut max-sm:mr-auto">Без перерыва</span>
+                        {addBreak}
+                      </div>
+                    )}
                   </div>
-                );
-              })}
-              {w && (
-                <Btn sm variant="ghost" icon={Plus} className="justify-self-end" onClick={() => patch(day, { breaks: [...w.breaks, { start: 780, end: 840 }] })}>
-                  Перерыв
-                </Btn>
+                </>
+              ) : (
+                <span className="flex h-9 items-center text-mut">Выходной</span>
               )}
-            </div>
+            </li>
           );
         })}
-      </div>
+      </ul>
       {list.length > 0 && (
         <Conflicts
           list={list}
@@ -316,7 +354,7 @@ function WeekForm({ d, onClose }: { d: D; onClose: () => void }) {
           }}
         />
       )}
-    </Drawer>
+    </Card>
   );
 }
 
@@ -386,39 +424,27 @@ function ExceptionForm({ d, today, onClose }: { d: D; today: string; onClose: ()
 function Services({ d }: { d: D }) {
   const all = useQuery(api.services.list);
   const setLink = useMutation(api.services.setLink);
-  const [managing, manage] = useState(false);
   const { run } = useAction();
+  // Назначенные врачу услуги сверху. Порядок запоминаем при открытии, чтобы строки не прыгали под рукой.
+  const [first] = useState(d.serviceIds);
   if (!all) return <Loading />;
-  const own = all.filter((s) => d.serviceIds.includes(s._id)).sort((a, b) => a.name.localeCompare(b.name, "ru"));
+  const mine = (s: { _id: Id<"services"> }) => (first.includes(s._id) ? 0 : 1);
+  const items = [...all].sort((a, b) => mine(a) - mine(b) || a.name.localeCompare(b.name, "ru"));
   return (
-    <Card title="Оказываемые услуги" action={<Btn sm variant="soft" icon={Pencil} onClick={() => manage(true)}>Управление услугами</Btn>}>
-      {own.length ? (
-        <Table head={["Наименование", ["Стоимость", "right"], "Продолжительность"]} min={480}>
-          {own.map((s) => (
-            <Row key={s._id}>
-              <Cell>
-                {s.name} {!s.active && <Tag>Неактивна</Tag>}
-              </Cell>
-              <Cell right>{money(s.price)}</Cell>
-              <Cell>{duration(s.duration)}</Cell>
-            </Row>
-          ))}
-        </Table>
-      ) : (
-        <Empty title="Услуги не назначены" text="Без услуг к врачу нельзя записаться. Выберите их из каталога клиники." />
+    <Card title={`Оказываемые услуги · ${d.serviceIds.length}`}>
+      {!d.serviceIds.length && (
+        <div className="mb-3">
+          <Note>Без услуг к врачу нельзя записаться. Отметьте, что он делает.</Note>
+        </div>
       )}
-      {managing && (
-        <Drawer title="Услуги врача" onClose={() => manage(false)}>
-          <div className="[&_.max-h-56]:max-h-none">
-            <Picker
-              placeholder="Начните вводить название"
-              items={all.map((s) => ({ id: s._id, label: s.name, note: s.active ? money(s.price) : "Неактивна" }))}
-              selected={d.serviceIds}
-              onToggle={(serviceId, on) => run(() => setLink({ doctorId: d._id, serviceId, on }))}
-            />
-          </div>
-        </Drawer>
-      )}
+      <div className="[&_.max-h-56]:max-h-none">
+        <Picker
+          placeholder="Начните вводить название"
+          items={items.map((s) => ({ id: s._id, label: s.name, note: s.active ? `${money(s.price)} · ${duration(s.duration)}` : "Неактивна" }))}
+          selected={d.serviceIds}
+          onToggle={(serviceId, on) => run(() => setLink({ doctorId: d._id, serviceId, on }))}
+        />
+      </div>
     </Card>
   );
 }
@@ -431,7 +457,7 @@ function Patients({ d }: { d: D }) {
   if (!data) return <Loading />;
   const open = (id: Id<"patients">) => () => navigate(`/patients/${id}`);
   return (
-    <div className="grid gap-4 2xl:grid-cols-2">
+    <div className="grid gap-4 @min-[1200px]:grid-cols-2">
       <Card title={`Список пациентов · ${data.patients.length}`}>
         {data.patients.length ? (
           <Table head={["ФИО", "Телефон", ["Визиты", "right"], "Последний"]} min={560}>
@@ -449,7 +475,7 @@ function Patients({ d }: { d: D }) {
             ))}
           </Table>
         ) : (
-          <Empty title="Пациентов пока нет" />
+          <Empty title="Пациентов нет" />
         )}
       </Card>
       <Card title="История визитов">
@@ -471,7 +497,7 @@ function Patients({ d }: { d: D }) {
             ))}
           </Table>
         ) : (
-          <Empty title="Визитов пока нет" />
+          <Empty title="Визитов нет" />
         )}
       </Card>
     </div>
@@ -490,13 +516,13 @@ function Analytics({ d, today }: { d: D; today: string }) {
       <div className="self-start justify-self-start rounded-full bg-white">
         <Segmented label="Период" options={{ "3": "3 месяца", "6": "6 месяцев", "12": "Год" }} value={months} onChange={setMonths} />
       </div>
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2 xl:@min-[760px]:grid-cols-4">
         <Kpi label="Пациенты">{data.patients}</Kpi>
         <Kpi label="Приёмы">{data.visits}</Kpi>
         <Kpi label="Выручка">{money(data.revenue)}</Kpi>
         <Kpi label="Средний чек">{money(data.averageCheck)}</Kpi>
       </div>
-      <div className="grid gap-4 xl:grid-cols-2">
+      <div className="grid gap-4 xl:@min-[700px]:grid-cols-2">
         <Card title="Посещения">
           <Columns format={(n) => plural(n, "визит", "визита", "визитов")} data={data.byMonth.map((m) => ({ label: label(m.month), value: m.visits }))} />
         </Card>

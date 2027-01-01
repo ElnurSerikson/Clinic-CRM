@@ -85,20 +85,14 @@ function useSlider(last: number) {
  */
 export function CalendarGrid<K extends string>({
   columns,
-  colMin = 168,
-  className = "[--around:186px] md:[--around:156px]",
   slider,
   nowMinute,
   onSlot,
   onOpen,
 }: {
   columns: Column<K>[];
-  /** Наименьшая ширина колонки: если все не помещаются, сетка листается вбок. */
-  colMin?: number;
-  /** Задаёт --around: сколько высоты экрана занято над сеткой и под ней, на телефоне и на экранах шире. */
-  className?: string;
-  /** Показывать столько целых колонок, сколько помещается, и листать их по одной. Значение — кого листаем: «врач». */
-  slider?: string;
+  /** Видно столько целых колонок, сколько помещается, листаем их по одной. Значение — кого листаем: «врач». */
+  slider: string;
   nowMinute?: number;
   onSlot: (key: K, start: number) => void;
   onOpen: (id: Id<"appointments">) => void;
@@ -115,35 +109,29 @@ export function CalendarGrid<K extends string>({
   // 75px — шапка колонок и нижний отступ. Час не ниже 34px: на совсем низком экране сетка прокручивается.
   const height = `max(${hours.length * 34}px, calc(100dvh - var(--around) - 75px))`;
   const fit = useSyncExternalStore(onResize, () => fitting(innerWidth));
-  const slide = !!slider;
   const last = Math.max(0, columns.length - fit);
-  const single = slide && fit === 1;
+  const single = fit === 1;
   const { ref, index, onScroll, go } = useSlider(last);
   const gap = single ? 12 : 8;
   // Над часами стоят кнопки листания; когда одна колонка, они справа от имени, и часам хватает узкой полосы.
-  const side = single ? 48 : slide ? (last ? 92 : 68) : 60;
+  const side = single ? 48 : last ? 92 : 68;
   // Ширина колонки зависит от экрана, а не от числа врачей: если их мало, справа остаётся пустое место.
   // Поле справа равно зазору: соседняя колонка начинается ровно за краем и не выглядывает.
   const cols = {
     columnGap: gap,
-    gridTemplateColumns: slide
-      ? `${side}px repeat(${columns.length}, calc((100cqw - ${side + gap * (fit + 1)}px) / ${fit}))`
-      : `${side}px repeat(${columns.length}, minmax(${colMin}px, 1fr))`,
+    gridTemplateColumns: `${side}px repeat(${columns.length}, calc((100cqw - ${side + gap * (fit + 1)}px) / ${fit}))`,
   };
   // Одну колонку листаем строго по одной; когда их несколько, сильный взмах может пролистать дальше.
-  const snap = slide && (single ? "snap-start snap-always" : "snap-start");
+  const snap = single ? "snap-start snap-always" : "snap-start";
   const grid = (
     <div
       ref={ref}
-      onScroll={slide ? onScroll : undefined}
-      className={cx(
-        "max-h-[calc(100dvh-var(--around))] min-h-96 overflow-auto rounded-card",
-        slide && "no-bar @container snap-x snap-mandatory overscroll-x-contain",
-        className,
-      )}
-      style={slide ? { scrollPaddingLeft: side + gap } : undefined}
+      onScroll={onScroll}
+      // --around: сколько высоты экрана занято над сеткой и под ней, на телефоне и на экранах шире.
+      className="no-bar @container max-h-[calc(100dvh-var(--around))] min-h-96 snap-x snap-mandatory overflow-auto overscroll-x-contain rounded-card [--around:186px] md:[--around:156px]"
+      style={{ scrollPaddingLeft: side + gap }}
     >
-      <div className="min-w-fit px-3 pb-3" style={slide ? { paddingLeft: 0, paddingRight: gap } : undefined}>
+      <div className="min-w-fit pb-3" style={{ paddingRight: gap }}>
         <div className="sticky top-0 z-20 grid bg-white pt-3 pb-2" style={cols}>
           <span className="num sticky left-0 z-10 grid place-items-center bg-white text-xs text-mut shadow-[-2px_0_0_#fff]">
             {single && last > 0 && `${index + 1}/${columns.length}`}
@@ -212,7 +200,6 @@ export function CalendarGrid<K extends string>({
       </div>
     </div>
   );
-  if (!slide) return grid;
   const btn = single ? "bg-soft" : "size-9 bg-soft";
   return (
     <div className="relative">

@@ -1,7 +1,9 @@
-import { Pencil, Plus, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { Plus, Trash2 } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { useAutosave } from "../lib/autosave";
 import { useAction } from "../lib/hooks";
 import { Drawer } from "../ui/overlay";
+import { SaveError, SaveStatus } from "../ui/save-status";
 import { Select } from "../ui/select";
 import { Actions, Btn, IconBtn, Input, Note } from "../ui/ui";
 
@@ -25,7 +27,6 @@ export function CategoriesDrawer<Id extends string>({
   onClose: () => void;
 }) {
   const [name, setName] = useState("");
-  const [edit, setEdit] = useState<{ id: Id; name: string } | null>(null);
   const [move, setMove] = useState<{ id: Id; used: number; to: Id | "" } | null>(null);
   const { busy, run } = useAction();
   const remove = async (id: Id, to?: Id) => {
@@ -49,28 +50,10 @@ export function CategoriesDrawer<Id extends string>({
       </form>
       <ul className="grid gap-2">
         {items.map((c) => (
-          <li key={c._id} className="grid gap-2 rounded-in bg-soft px-4 py-2">
-            {edit?.id === c._id ? (
-              <Input
-                autoFocus
-                aria-label="Название категории"
-                className="h-10 bg-white"
-                value={edit.name}
-                onChange={(e) => setEdit({ ...edit, name: e.target.value })}
-                onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-                onBlur={async () => {
-                  const name = edit.name.trim();
-                  if (name && name !== c.name) await run(() => onSave(name, c._id), "Сохранено");
-                  setEdit((x) => (x?.id === c._id ? null : x));
-                }}
-              />
-            ) : (
-              <div className="flex items-center gap-1">
-                <span className="min-w-0 flex-1">{c.name}</span>
-                <IconBtn icon={Pencil} label={`Переименовать: ${c.name}`} className="" onClick={() => setEdit({ id: c._id, name: c.name })} />
-                <IconBtn icon={Trash2} label={`Удалить: ${c.name}`} className="" disabled={busy} onClick={() => remove(c._id)} />
-              </div>
-            )}
+          <li key={c._id} className="grid gap-2 rounded-in bg-soft p-2">
+            <CategoryName name={c.name} onSave={(name) => onSave(name, c._id)}>
+              <IconBtn icon={Trash2} label={`Удалить: ${c.name}`} className="" disabled={busy} onClick={() => remove(c._id)} />
+            </CategoryName>
             {move?.id === c._id && (
               <Note tone="info">
                 <p>
@@ -104,5 +87,28 @@ export function CategoriesDrawer<Id extends string>({
         ))}
       </ul>
     </Drawer>
+  );
+}
+
+/** Название правится прямо в строке. */
+function CategoryName({ name, onSave, children }: { name: string; onSave: (name: string) => Promise<unknown>; children: ReactNode }) {
+  const auto = useAutosave({ name }, (f) => onSave(f.name.trim()), (f) => (f.name.trim() ? "" : "Укажите название категории"));
+  return (
+    <>
+      <div className="flex items-center gap-1" onBlur={auto.flush}>
+        <span className="relative min-w-0 flex-1">
+          <Input
+            aria-label="Название категории"
+            placeholder="Как её назвать"
+            className="h-10 bg-white pr-28"
+            value={auto.draft.name}
+            onChange={(e) => auto.set({ name: e.target.value }, "pause")}
+          />
+          <SaveStatus auto={auto} className="pointer-events-none absolute top-1/2 right-4 -translate-y-1/2" />
+        </span>
+        {children}
+      </div>
+      <SaveError auto={auto} />
+    </>
   );
 }

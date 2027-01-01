@@ -7,10 +7,10 @@ import {
   fullName,
   loadExceptions,
   must,
-  shortName,
   slotOf,
   sum,
 } from "./lib/model";
+import { clearPhoto, photoArgs, photoUrl, photoUrls, replacePhoto } from "./lib/photo";
 import {
   addDays,
   clinicNow,
@@ -100,7 +100,7 @@ export const list = query({
           specialization: d.specialization,
           practiceSince: d.practiceSince,
           active: d.active,
-          photo: d.photoId ? await ctx.storage.getUrl(d.photoId) : null,
+          photo: await photoUrl(ctx, d),
           serviceIds: links.filter((l) => l.doctorId === d._id).map((l) => l.serviceId),
           worksToday: d.active && workingIntervals(d.week, ex, today).length > 0,
           freeToday: windows(today).length > 0,
@@ -123,7 +123,7 @@ export const get = query({
     if (!d) return null;
     return {
       ...d,
-      photo: d.photoId ? await ctx.storage.getUrl(d.photoId) : null,
+      ...(await photoUrls(ctx, d)),
       exceptions: (await loadExceptions(ctx, d._id)).sort((a, b) =>
         b.dateFrom.localeCompare(a.dateFrom),
       ),
@@ -175,11 +175,18 @@ export const save = mutation({
 });
 
 export const setPhoto = mutation({
-  args: { id: v.id("doctors"), storageId: v.id("_storage") },
-  handler: async (ctx, { id, storageId }) => {
+  args: { id: v.id("doctors"), ...photoArgs },
+  handler: async (ctx, { id, ...next }) => {
     const d = await must(ctx.db.get(id), "Врач не найден");
-    await ctx.db.patch(id, { photoId: storageId });
-    if (d.photoId) await ctx.storage.delete(d.photoId);
+    await ctx.db.patch(id, await replacePhoto(ctx, d, next));
+  },
+});
+
+export const removePhoto = mutation({
+  args: { id: v.id("doctors") },
+  handler: async (ctx, { id }) => {
+    const d = await must(ctx.db.get(id), "Врач не найден");
+    await ctx.db.patch(id, await clearPhoto(ctx, d));
   },
 });
 
@@ -278,41 +285,6 @@ export const addException = mutation({
 export const removeException = mutation({
   args: { id: v.id("doctorExceptions") },
   handler: (ctx, { id }) => ctx.db.delete(id),
-});
-
-/** Недельный календарь врача. */
-export const week = query({
-  args: { id: v.id("doctors"), from: v.string() },
-  handler: async (ctx, { id, from }) => {
-    const d = await must(ctx.db.get(id), "Врач не найден");
-    const [ex, appts] = await Promise.all([
-      loadExceptions(ctx, id),
-      apptsBetween(ctx, id, from, addDays(from, 6)),
-    ]);
-    const cards = await Promise.all(
-      appts.map(async (a) => {
-        const [p, s] = await Promise.all([ctx.db.get(a.patientId), ctx.db.get(a.serviceId)]);
-        return {
-          _id: a._id,
-          date: a.date,
-          start: a.start,
-          duration: a.duration,
-          status: a.status,
-          visitType: a.visitType,
-          patient: p ? shortName(p) : "—",
-          service: s?.name ?? "—",
-        };
-      }),
-    );
-    return Array.from({ length: 7 }, (_, i) => {
-      const date = addDays(from, i);
-      return {
-        date,
-        work: workingIntervals(d.week, ex, date),
-        appointments: cards.filter((c) => c.date === date),
-      };
-    });
-  },
 });
 
 export const patients = query({

@@ -1,10 +1,10 @@
 import type { ConvexError } from "convex/values";
 import type { Doc } from "../../convex/_generated/dataModel";
 import { cleanPerson } from "../../convex/lib/model";
-import { SEX } from "../lib/format";
+import { phone, SEX } from "../lib/format";
 import { DateInput } from "../ui/date-picker";
 import { Options, Select } from "../ui/select";
-import { cx, Field, Input } from "../ui/ui";
+import { Field, Input } from "../ui/ui";
 
 export type PersonForm = {
   lastName: string;
@@ -30,7 +30,7 @@ export const toForm = (p: Doc<"patients"> | Doc<"doctors">): PersonForm => ({
   lastName: p.lastName,
   firstName: p.firstName,
   middleName: p.middleName ?? "",
-  phone: p.phone ?? "",
+  phone: p.phone ? phone(p.phone) : "",
   birthDate: p.birthDate ?? "",
   sex: p.sex ?? "",
   iin: p.iin ?? "",
@@ -50,65 +50,89 @@ export function checkPerson(f: PersonForm, phoneRequired = false) {
   }
 }
 
-/** Сначала личные данные, потом контакты. */
-export function PersonFields({
-  value: f,
-  onChange,
+type Part = { value: PersonForm; onChange: (f: PersonForm) => void };
+const bind = ({ value: f, onChange }: Part, k: keyof PersonForm) => ({
+  value: f[k],
+  onChange: (e: { target: { value: string } }) => onChange({ ...f, [k]: e.target.value }),
+});
+
+export const NameFields = ({ wide, ...p }: Part & { wide?: string }) => (
+  <>
+    <Field label="Фамилия" className={wide}>
+      <Input required autoComplete="off" placeholder="Например, Ахметова" {...bind(p, "lastName")} />
+    </Field>
+    <Field label="Имя">
+      <Input required autoComplete="off" placeholder="Например, Айгерим" {...bind(p, "firstName")} />
+    </Field>
+    <Field label="Отчество (при наличии)">
+      <Input autoComplete="off" placeholder="Например, Сериковна" {...bind(p, "middleName")} />
+    </Field>
+  </>
+);
+
+export const BirthField = (p: Part) => (
+  <Field label="Дата рождения">
+    <DateInput value={p.value.birthDate} onChange={(birthDate) => p.onChange({ ...p.value, birthDate })} />
+  </Field>
+);
+
+export const SexField = (p: Part) => (
+  <Field label="Пол">
+    <Select {...bind(p, "sex")}>
+      <option value="">Не указан</option>
+      <Options of={SEX} />
+    </Select>
+  </Field>
+);
+
+export const IinField = (p: Part) => (
+  <Field label="ИИН">
+    <Input
+      inputMode="numeric"
+      maxLength={12}
+      placeholder="12 цифр"
+      autoComplete="off"
+      value={p.value.iin}
+      onChange={(e) => p.onChange({ ...p.value, iin: e.target.value.replace(/\D/g, "") })}
+    />
+  </Field>
+);
+
+export const ContactFields = ({
   phoneRequired,
-  email,
-  pairs,
-}: {
-  value: PersonForm;
-  onChange: (f: PersonForm) => void;
+  email = true,
+  wide,
+  ...p
+}: Part & { phoneRequired?: boolean; email?: boolean; wide?: string }) => (
+  <>
+    <Field label="Телефон">
+      <Input type="tel" required={phoneRequired} placeholder="+7 700 000 00 00" autoComplete="off" {...bind(p, "phone")} />
+    </Field>
+    {email && (
+      <Field label="Электронная почта" className={wide}>
+        <Input type="email" autoComplete="off" placeholder="name@mail.kz" {...bind(p, "email")} />
+      </Field>
+    )}
+  </>
+);
+
+/** Все поля подряд, для форм создания: сначала личные данные, потом контакты. */
+export const PersonFields = ({
+  phoneRequired,
+  email = false,
+  wide,
+  ...p
+}: Part & {
   phoneRequired?: boolean;
   email?: boolean;
-  /** Короткие поля по два в ряд, на телефоне друг под другом: только в длинной форме врача. У пациента каждое поле с новой строки. */
-  pairs?: boolean;
-}) {
-  const bind = (k: keyof PersonForm) => ({
-    value: f[k],
-    onChange: (e: { target: { value: string } }) => onChange({ ...f, [k]: e.target.value }),
-  });
-  return (
-    <>
-      <Field label="Фамилия">
-        <Input required autoComplete="off" placeholder="Например, Ахметова" {...bind("lastName")} />
-      </Field>
-      <div className={cx("grid gap-3", pairs && "sm:grid-cols-2")}>
-        <Field label="Имя">
-          <Input required autoComplete="off" placeholder="Например, Айгерим" {...bind("firstName")} />
-        </Field>
-        <Field label="Отчество (при наличии)">
-          <Input autoComplete="off" placeholder="Например, Сериковна" {...bind("middleName")} />
-        </Field>
-        <Field label="Дата рождения">
-          <DateInput value={f.birthDate} onChange={(birthDate) => onChange({ ...f, birthDate })} />
-        </Field>
-        <Field label="Пол">
-          <Select {...bind("sex")}>
-            <option value="">Не указан</option>
-            <Options of={SEX} />
-          </Select>
-        </Field>
-        <Field label="ИИН">
-          <Input
-            inputMode="numeric"
-            maxLength={12}
-            placeholder="12 цифр из документа"
-            autoComplete="off"
-            value={f.iin}
-            onChange={(e) => onChange({ ...f, iin: e.target.value.replace(/\D/g, "") })}
-          />
-        </Field>
-        <Field label="Телефон">
-          <Input type="tel" required={phoneRequired} placeholder="+7 700 000 00 00" autoComplete="off" {...bind("phone")} />
-        </Field>
-      </div>
-      {email && (
-        <Field label="Электронная почта">
-          <Input type="email" autoComplete="off" placeholder="name@mail.kz" {...bind("email")} />
-        </Field>
-      )}
-    </>
-  );
-}
+  /** Класс длинных полей (фамилия, почта), когда форма в две колонки. Сетку задаёт тот, кто ставит поля. */
+  wide?: string;
+}) => (
+  <>
+    <NameFields {...p} wide={wide} />
+    <BirthField {...p} />
+    <SexField {...p} />
+    <IinField {...p} />
+    <ContactFields {...p} phoneRequired={phoneRequired} email={email} wide={wide} />
+  </>
+);

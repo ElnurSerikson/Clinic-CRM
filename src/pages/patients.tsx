@@ -152,8 +152,8 @@ export function PatientsPage() {
       ? { label: "Вернуть из архива", icon: ArchiveRestore, onClick: () => move([p], false) }
       : { label: "В архив", icon: Archive, onClick: () => move([p], true) },
   ];
-  const debt = (p: P) => p.debt > 0 && <span className="num block text-[12.5px] text-red-h">Долг {money(p.debt)}</span>;
-  const link = (p: P) => (
+  const debt = (p: P) => p.debt > 0 && <span className="num block text-[12.5px] text-red-h max-md:text-[13px]">Долг {money(p.debt)}</span>;
+  const link = (p: P, lines?: boolean) => (
     <Link
       to={`/patients/${p._id}`}
       className="font-medium"
@@ -164,7 +164,8 @@ export function PatientsPage() {
         open(p);
       }}
     >
-      {p.name}
+      {/* В карточке на телефоне: фамилия строкой выше, имя и отчество под ней. */}
+      {lines ? p.name.split(/ (.*)/, 2).map((x) => <span key={x} className="block truncate">{x}</span>) : p.name}
     </Link>
   );
   const check = (p: P) => <Check44 label={`Выбрать: ${p.name}`} checked={sel.has(p._id)} onChange={(on, shift) => sel.toggle(p._id, on, shift)} />;
@@ -268,23 +269,30 @@ export function PatientsPage() {
         ) : shown.length ? (
           <>
             {cards ? (
-              <ul className="grid gap-2">
+              <ul className="grid grid-cols-1 gap-2">
                 {rowsHere.map((p) => (
+                  // Каркас у всех одинаковый: имя всегда в две строки, данные всегда в две, поэтому карточки одной высоты.
                   <li
                     key={p._id}
                     onClick={() => open(p)}
-                    className={cx("flex cursor-pointer items-start rounded-in py-1.5 pr-1.5 transition", sel.has(p._id) ? "bg-navy-t" : "bg-soft")}
+                    className={cx("cursor-pointer rounded-in pt-2 pb-3 transition", sel.has(p._id) ? "bg-navy-t" : "bg-soft")}
                   >
-                    {check(p)}
-                    <div className="min-w-0 flex-1 py-[11px]">
-                      {link(p)}
-                      <p className="num text-[13px] text-mut">{[phone(p.phone), p.birthDate && dateShort(p.birthDate)].filter(Boolean).join(" · ")}</p>
-                      <p className="num text-[13px] text-mut">
-                        {p.visits ? `${plural(p.visits, "визит", "визита", "визитов")} · ${dateShort(p.lastVisit)}` : "Визитов не было"}
-                      </p>
-                      {debt(p)}
+                    <div className="flex items-center pr-1.5">
+                      {check(p)}
+                      <Avatar name={p.name} src={p.photo} size="mr-3 size-10 text-[13px]" />
+                      <div className="min-w-0 flex-1 leading-snug">{link(p, true)}</div>
+                      <RowActions menu name={p.name} actions={actions(p)} />
                     </div>
-                    <RowActions menu name={p.name} actions={actions(p)} />
+                    <dl className="num mt-1.5 grid grid-cols-[1fr_auto] gap-x-3 px-[13px] text-[13px] whitespace-nowrap text-mut">
+                      <dt className="sr-only">Телефон</dt>
+                      <dd>{phone(p.phone)}</dd>
+                      <dt className="sr-only">Дата рождения</dt>
+                      <dd className="text-right">{dateShort(p.birthDate)}</dd>
+                      <dt className="sr-only">Визиты</dt>
+                      <dd>{p.visits ? `${plural(p.visits, "визит", "визита", "визитов")} · ${dateShort(p.lastVisit)}` : "Визитов нет"}</dd>
+                      <dt className="sr-only">{p.debt > 0 ? "Задолженность" : "Оплачено"}</dt>
+                      <dd className="text-right">{debt(p) || money(p.paid)}</dd>
+                    </dl>
                   </li>
                 ))}
               </ul>
@@ -295,7 +303,7 @@ export function PatientsPage() {
                   tail
                   lead={<Check44 label="Выбрать всех на странице" checked={sel.page.checked} some={sel.page.some} onChange={sel.page.toggle} className="h-7" />}
                   head={[
-                    "ФИО",
+                    ["ФИО", "left", "pl-1"],
                     ["Дата рождения", "left", WIDE],
                     "Телефон",
                     ["Визиты", "right", WIDE],
@@ -306,9 +314,10 @@ export function PatientsPage() {
                   {rowsHere.map((p) => (
                     <Row key={p._id} on={sel.has(p._id)} onClick={() => open(p)}>
                       <Cell className="w-px p-0">{check(p)}</Cell>
-                      <Cell className="pl-1">
+                      {/* Высота с запасом на строку долга, чтобы все строки были одинаковыми. */}
+                      <Cell className="h-[60px] pl-1">
                         <span className="flex items-center gap-3">
-                          <Avatar name={p.name} size="size-9 text-xs" />
+                          <Avatar name={p.name} src={p.photo} size="size-9 text-xs" />
                           <span>
                             {link(p)}
                             {debt(p)}
@@ -333,13 +342,13 @@ export function PatientsPage() {
             <Pagination page={page} size={size} total={shown.length} onPage={(n) => setAt({ of, page: n })} onSize={setSize} />
           </>
         ) : rows.length ? (
-          <Empty title={f.archive && !rows.some((p) => p.archived) ? "В архиве никого нет" : "Никого не нашли"} text="Измените запрос или сбросьте фильтры.">
+          <Empty title={f.archive && !rows.some((p) => p.archived) ? "В архиве никого нет" : "Ничего не нашли"}>
             <Btn variant="soft" onClick={reset}>
               Сбросить всё
             </Btn>
           </Empty>
         ) : (
-          <Empty title="Пациентов пока нет" text="Добавьте первого пациента или создайте его вместе с записью." />
+          <Empty title="Пациентов нет" />
         )}
       </Card>
       <BulkBar count={sel.picked.length} total={shown.length} onAll={sel.everything} onClear={sel.clear}>

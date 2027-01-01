@@ -1,5 +1,6 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
+import { photoFields } from "./lib/photo";
 
 export const sex = v.union(v.literal("m"), v.literal("f"));
 export const payMethod = v.union(v.literal("cash"), v.literal("card"), v.literal("qr"));
@@ -70,7 +71,7 @@ export default defineSchema({
 
   doctors: defineTable({
     ...doctorFields,
-    photoId: v.optional(v.id("_storage")),
+    ...photoFields,
     week: v.array(workDay),
   }),
   doctorExceptions: defineTable({
@@ -96,7 +97,7 @@ export default defineSchema({
     ...person,
     /** Телефон без форматирования — для поиска и проверки совпадений. */
     phoneDigits: v.string(),
-    photoId: v.optional(v.id("_storage")),
+    ...photoFields,
     allergies: v.optional(v.string()),
     chronic: v.optional(v.string()),
     contraindications: v.optional(v.string()),

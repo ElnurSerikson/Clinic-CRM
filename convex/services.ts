@@ -65,6 +65,21 @@ export const save = mutation({
   },
 });
 
+/** Включить или выключить сразу несколько. Возвращает те, что изменились: по ним работает «Отменить». */
+export const setActive = mutation({
+  args: { ids: v.array(v.id("services")), active: v.boolean() },
+  handler: async (ctx, { ids, active }) => {
+    const done: Id<"services">[] = [];
+    for (const id of new Set(ids)) {
+      const s = await ctx.db.get(id);
+      if (!s || s.active === active) continue;
+      await ctx.db.patch(id, { active });
+      done.push(id);
+    }
+    return done;
+  },
+});
+
 /** Та же связь «врач — услуга», но со стороны карточки врача. */
 export const setLink = mutation({
   args: { doctorId: v.id("doctors"), serviceId: v.id("services"), on: v.boolean() },

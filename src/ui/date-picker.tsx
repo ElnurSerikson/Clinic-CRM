@@ -131,7 +131,7 @@ export function DateInput({
         }}
         className={cx(
           INPUT,
-          "num h-[46px] pr-9 pl-3.5",
+          "num h-[46px] pr-9 pl-4",
           touched && error && "shadow-[inset_0_0_0_1.5px_var(--color-red)] hover:shadow-[inset_0_0_0_1.5px_var(--color-red)]",
           inputClassName,
         )}

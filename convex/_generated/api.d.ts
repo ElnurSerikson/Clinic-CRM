@@ -13,6 +13,7 @@ import type * as doctors from "../doctors.js";
 import type * as files from "../files.js";
 import type * as finance from "../finance.js";
 import type * as lib_model from "../lib/model.js";
+import type * as lib_photo from "../lib/photo.js";
 import type * as lib_schedule from "../lib/schedule.js";
 import type * as lib_text from "../lib/text.js";
 import type * as patients from "../patients.js";
@@ -32,6 +33,7 @@ declare const fullApi: ApiFromModules<{
   files: typeof files;
   finance: typeof finance;
   "lib/model": typeof lib_model;
+  "lib/photo": typeof lib_photo;
   "lib/schedule": typeof lib_schedule;
   "lib/text": typeof lib_text;
   patients: typeof patients;

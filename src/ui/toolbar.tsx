@@ -9,44 +9,44 @@ import { Btn, ClearX, cx } from "./ui";
 export const HeadSlot = createContext<HTMLElement | null>(null);
 
 /**
- * Общий хедер раздела: слева возврат (на вложенных страницах) и заголовок, справа действия,
+ * Общий хедер раздела: слева заголовок (на вложенных страницах он же возврат к списку), справа действия,
  * второй строкой — панель раздела (bar): поиск, дата или вкладки. Закреплён сверху, контент уходит под его фон.
  * На компьютере высота одна во всех разделах, даже если панели нет; на планшете панель может перенестись.
  * На телефоне заголовок встаёт в шапку рядом с кнопкой меню, от кнопок действий остаются иконки,
  * а панель прокручивается вместе со страницей.
  */
 export function PageHead({
-  title,
   back,
+  title,
   bar,
   children,
 }: {
   title: string;
-  back?: { to: string; label: string };
+  /** Адрес списка на вложенной странице: заголовок становится ссылкой назад, а имя стоит в самой карточке. */
+  back?: string;
   bar?: ReactNode;
   children?: ReactNode;
 }) {
   const slot = useContext(HeadSlot);
-  const backLink = back && (
-    <Link
-      to={back.to}
-      aria-label={back.label}
-      title={back.label}
-      className={cx("grid flex-none place-items-center rounded-full bg-white transition hover:bg-navy-t", slot ? "size-11" : "size-10")}
-    >
-      <ArrowLeft className="size-[18px]" />
+  const size = slot ? "truncate text-[23px] tracking-[-.035em]" : "truncate text-[29px] tracking-[-.035em]";
+  const head = back ? (
+    <Link to={back} aria-label={`Назад: ${title}`} className="group mr-auto flex min-w-0 items-center gap-2.5">
+      <span className={cx("grid flex-none place-items-center rounded-full bg-white transition group-hover:bg-navy-t", slot ? "size-11" : "size-10")}>
+        <ArrowLeft className="size-[18px]" />
+      </span>
+      <span className={cx("min-w-0 font-medium", size)}>{title}</span>
     </Link>
+  ) : (
+    <h1 className={cx("mr-auto min-w-0", size)} title={title}>
+      {title}
+    </h1>
   );
   if (slot)
     return (
       <>
         {createPortal(
           <>
-            {backLink}
-            {/* ФИО длинное: в карточках мельче и в две строки, чтобы помещалось целиком. */}
-            <h1 className={cx("mr-auto min-w-0", back ? "line-clamp-2 text-[16px] leading-[1.2] tracking-[-.02em]" : "truncate text-[23px] tracking-[-.035em]")}>
-              {title}
-            </h1>
+            {head}
             {/* Подпись кнопки скрыта только на вид, для экранного диктора она остаётся. */}
             <div className="flex flex-none gap-2 empty:hidden [&_button]:size-11 [&_button]:gap-0 [&_button]:p-0 [&_button]:text-[0px]">{children}</div>
           </>,
@@ -57,16 +57,13 @@ export function PageHead({
     );
   // Отрицательные отступы закрывают поля страницы, чтобы над хедером ничего не просвечивало.
   return (
-    <header className="sticky top-0 z-[31] -mt-5 -mb-4 grid min-h-[136px] flex-none content-start gap-4 bg-app pt-5 pb-4 xl:h-[136px]">
+    <header className={cx("sticky top-0 z-[31] -mt-5 -mb-4 grid flex-none content-start gap-4 bg-app pt-5 pb-4", !!bar && "min-h-[136px] xl:h-[136px]")}>
       <div className="flex h-[42px] min-w-0 items-center gap-2.5">
-        {backLink}
-        <h1 className="mr-auto min-w-0 truncate text-[29px] tracking-[-.035em]" title={title}>
-          {title}
-        </h1>
+        {head}
         {children}
       </div>
       {/* Вкладки здесь ниже обычных, чтобы строка была той же высоты, что и поиск. */}
-      <div className="flex min-h-[42px] min-w-0 flex-wrap items-center gap-2 xl:flex-nowrap [&_[role=tab]]:h-[34px]">{bar}</div>
+      {bar && <div className="flex min-h-[42px] min-w-0 flex-wrap items-center gap-2 xl:flex-nowrap">{bar}</div>}
     </header>
   );
 }
@@ -94,6 +91,7 @@ export function SearchBox({ value, onChange, placeholder }: { value: string; onC
   );
 }
 
+/** Быстрые фильтры. На телефоне — ровная сетка в два столбца, в одну линию с «Фильтрами» и «Сортировкой». */
 export function Chips<K extends string>({
   options,
   value,
@@ -106,7 +104,7 @@ export function Chips<K extends string>({
   counts?: Partial<Record<K, number>>;
 }) {
   return (
-    <div role="group" aria-label="Быстрые фильтры" className="flex flex-wrap gap-2">
+    <div role="group" aria-label="Быстрые фильтры" className="flex flex-wrap gap-2 max-md:-mt-2 max-md:grid max-md:grid-cols-2">
       {(Object.keys(options) as K[]).map((k) => (
         <button
           key={k}
@@ -114,7 +112,7 @@ export function Chips<K extends string>({
           aria-pressed={k === value}
           onClick={() => onChange(k)}
           className={cx(
-            "h-9 rounded-full px-4 text-[13px] transition",
+            "h-9 rounded-full px-4 text-[13px] whitespace-nowrap transition max-md:h-[42px] max-md:px-1 max-[359px]:px-0 max-[359px]:text-xs max-[359px]:tracking-tight",
             k === value ? "bg-sec text-white" : "bg-white text-tx2 hover:bg-navy-t",
           )}
         >

@@ -80,12 +80,14 @@ export function Check44({
 export function BulkBar({
   count,
   total,
+  all = "Выбрать всех",
   onAll,
   onClear,
   children,
 }: {
   count: number;
   total: number;
+  all?: string;
   onAll: () => void;
   onClear: () => void;
   children: ReactNode;
@@ -105,7 +107,7 @@ export function BulkBar({
         </span>
         {count < total && (
           <button type="button" onClick={onAll} className="num px-1 text-[13px] whitespace-nowrap underline underline-offset-4 max-md:ml-auto max-md:pr-2">
-            Выбрать всех ({num(total)})
+            {all} ({num(total)})
           </button>
         )}
       </div>
