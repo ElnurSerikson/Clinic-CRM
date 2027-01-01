@@ -237,7 +237,7 @@ const TONE = {
 export const Tag = ({ tone = "plain", children }: { tone?: keyof typeof TONE; children: ReactNode }) => (
   <span
     className={cx(
-      "inline-flex min-h-6 items-center rounded-full px-3 py-0.5 text-xs font-medium whitespace-nowrap",
+      "inline-flex min-h-6 max-w-full items-center rounded-full px-3 py-0.5 text-xs font-medium whitespace-nowrap",
       TONE[tone],
     )}
   >
@@ -371,24 +371,49 @@ export const Cell = ({ right, className, children }: { right?: boolean; classNam
   </td>
 );
 
-/** Строка таблицы на телефоне и узком планшете. Текст одного размера и жирности, второстепенное отличается только цветом. */
-export const Line = ({ title, action, note, tag, right, onClick }: { title: string; action?: string; note: string; tag?: ReactNode; right: ReactNode; onClick?: () => void }) => (
-  <li onClick={onClick} className={cx("rounded-in bg-soft px-3.5 py-2.5", onClick && "cursor-pointer transition hover:bg-navy-t")}>
-    {onClick ? (
-      <button type="button" className="flex w-full gap-3 text-left">
-        <span className="min-w-0 flex-1 truncate">{title}</span>
-        {action && <span className="underline underline-offset-4">{action}</span>}
-      </button>
-    ) : (
-      <p className="truncate">{title}</p>
-    )}
-    <div className="num flex min-h-6 items-center justify-between gap-3 whitespace-nowrap">
-      <span className="flex min-w-0 items-center gap-2">
-        <span className="truncate text-mut">{note}</span>
-        {tag}
-      </span>
-      {right}
+/**
+ * Строка таблицы на телефоне и узком планшете. Текст одного размера и жирности, второстепенное отличается только цветом.
+ * lead — аватар слева, side — кнопка справа.
+ */
+export const Line = ({
+  title,
+  action,
+  note,
+  tag,
+  right,
+  lead,
+  side,
+  onClick,
+}: {
+  title: string;
+  action?: string;
+  note: string;
+  tag?: ReactNode;
+  right: ReactNode;
+  lead?: ReactNode;
+  side?: ReactNode;
+  onClick?: () => void;
+}) => (
+  <li onClick={onClick} className={cx("flex items-center gap-3 rounded-in bg-soft px-3.5 py-2.5", !!side && "pr-2", onClick && "cursor-pointer transition hover:bg-navy-t")}>
+    {lead}
+    <div className="min-w-0 flex-1">
+      {onClick ? (
+        <button type="button" className="flex w-full gap-3 text-left">
+          <span className="min-w-0 flex-1 truncate">{title}</span>
+          {action && <span className="underline underline-offset-4">{action}</span>}
+        </button>
+      ) : (
+        <p className="truncate">{title}</p>
+      )}
+      <div className="num flex min-h-6 items-center justify-between gap-3 whitespace-nowrap">
+        <span className="flex min-w-0 items-center gap-2">
+          <span className="truncate text-mut">{note}</span>
+          {tag}
+        </span>
+        {right}
+      </div>
     </div>
+    {side}
   </li>
 );
 

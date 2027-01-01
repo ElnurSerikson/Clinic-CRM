@@ -18,12 +18,13 @@ import { Drawer } from "../ui/overlay";
 import { SaveError, SaveStatus } from "../ui/save-status";
 import { PageHead } from "../ui/toolbar";
 import { Options, Select } from "../ui/select";
-import { Area, Btn, Card, Cell, Empty, Field, Info, Input, Kpi, Line, Loading, Note, Row, Table, Tabs, Tag, VisitTag, cx } from "../ui/ui";
+import { Area, Btn, Card, Cell, Empty, Field, Info, Input, Kpi, Line, Loading, Note, Row, Table, Tabs, Tag, cx } from "../ui/ui";
 import { AppointmentDrawer, PayForm, type Target } from "./appointment-drawer";
 import { BirthField, checkPerson, ContactFields, fromForm, IinField, NameFields, SexField, toForm, type PersonForm } from "./person-fields";
 import { DetailLayout } from "./detail-layout";
 import { PersonCard } from "./person-card";
 import { PersonPhoto } from "./person-photo";
+import { FILL, LINE, ServiceSums, splitVisits, statusText, VisitTable } from "./visit-rows";
 
 const TABS = {
   card: { label: "Медкарта", icon: FileHeart },
@@ -469,60 +470,11 @@ function DocumentForm({ id, onClose }: { id: Id<"patients">; onClose: () => void
 
 /* ---------- Посещения ---------- */
 
-/** Строки визитов и платежей в одну линию и одной высоты. Остальное о строке — в дровере по нажатию. */
-const LINE = "h-[52px] py-0 whitespace-nowrap";
-/** Колонка услуги забирает свободную ширину. В тесноте название встаёт в две строки, высота строки та же. */
-const FILL = cx(LINE, "w-full whitespace-normal leading-tight");
-
-const initials = (name: string) => name.split(" ").map((w, i) => (i ? `${w[0]}.` : w)).join(" ");
-
-const statusText = (v: Visit) => (v.cancelled ? "Отменена" : { booked: "Записан", visited: "Посетил", noshow: "Не явился" }[v.status]);
-
 function Visits({ p, visits }: { p: Patient; visits: Visit[] }) {
   const { date: today, minute } = useNow();
-  const cards = !useMedia(ROWS);
   const [target, setTarget] = useState<Target | null>(null);
-  const set = (id: Id<"appointments">) => setTarget({ id });
-  const isNext = (v: Visit) => !v.cancelled && v.status === "booked" && v.date >= today;
-  const next = visits.filter(isNext).sort((a, b) => a.date.localeCompare(b.date) || a.start - b.start);
-  // С сервера визиты идут по дате, а внутри дня — в порядке создания: время досортировываем здесь.
-  const past = visits.filter((v) => !isNext(v)).sort((a, b) => b.date.localeCompare(a.date) || b.start - a.start);
-  const table = (rows: Visit[]) =>
-    cards ? (
-      <ul className="grid grid-cols-1 gap-2">
-        {rows.map((v) => (
-          <Line
-            key={v._id}
-            title={v.service}
-            note={`${dateShort(v.date)}, ${time(v.start)}`}
-            right={<VisitTag status={v.status} cancelled={v.cancelled} />}
-            onClick={() => set(v._id)}
-          />
-        ))}
-      </ul>
-    ) : (
-      <Table head={["Дата", "Статус", "Врач", "Услуга"]} min={0} tight>
-        {rows.map((v) => (
-          <Row key={v._id} onClick={() => set(v._id)}>
-            <Cell className={cx(LINE, "num")}>
-              <button type="button">
-                {dateShort(v.date)}, {time(v.start)}
-              </button>
-            </Cell>
-            <Cell className={LINE}>
-              <VisitTag status={v.status} cancelled={v.cancelled} />
-            </Cell>
-            <Cell className={LINE}>
-              <span className="@min-[900px]:hidden">{initials(v.doctor)}</span>
-              <span className="hidden @min-[900px]:inline">{v.doctor}</span>
-            </Cell>
-            <Cell className={FILL}>
-              <span className="line-clamp-2">{v.service}</span>
-            </Cell>
-          </Row>
-        ))}
-      </Table>
-    );
+  const { next, past } = splitVisits(visits, today);
+  const table = (rows: Visit[]) => <VisitTable rows={rows} head="Врач" who={(v) => v.doctor} onOpen={(id) => setTarget({ id })} />;
   return (
     <>
       <Card
@@ -533,7 +485,7 @@ function Visits({ p, visits }: { p: Patient; visits: Visit[] }) {
           </Btn>
         }
       >
-        {next.length ? table(next) : <Empty title="Визитов нет" />}
+        {table(next)}
       </Card>
       <Card
         title="История визитов"
@@ -545,7 +497,7 @@ function Visits({ p, visits }: { p: Patient; visits: Visit[] }) {
           />
         }
       >
-        {past.length ? table(past) : <Empty title="Визитов нет" />}
+        {table(past)}
       </Card>
       {target && <AppointmentDrawer target={target} onClose={() => setTarget(null)} />}
     </>
@@ -697,7 +649,6 @@ function Analytics({ p, visits, today }: { p: Patient; visits: Visit[]; today: s
     return d.toISOString().slice(0, 7);
   });
   const ops = visits.flatMap((v) => v.operations);
-  const cards = !useMedia(ROWS);
   /** Сумма — согласованная стоимость оказанных услуг, как в «Финансах», а не поступившие оплаты. */
   const byService = new Map<string, { name: string; count: number; sum: number }>();
   for (const v of visits.filter((v) => !v.cancelled && v.rendered)) {
@@ -744,27 +695,7 @@ function Analytics({ p, visits, today }: { p: Patient; visits: Visit[]; today: s
         title="Полученные услуги"
         action={<ExportBtn name={`${fullName(p)}, полученные услуги`} head={["Услуга", "Количество", "Сумма, ₸"]} rows={services.map((s) => [s.name, s.count, s.sum])} />}
       >
-        {!services.length ? (
-          <Empty title="Услуг нет" />
-        ) : cards ? (
-          <ul className="grid grid-cols-1 gap-2">
-            {services.map((s) => (
-              <Line key={s.name} title={s.name} note={plural(s.count, "раз", "раза", "раз")} right={money(s.sum)} />
-            ))}
-          </ul>
-        ) : (
-          <Table head={["Кол-во", "Сумма", "Услуга"]} min={0} tight>
-            {services.map((s) => (
-              <Row key={s.name}>
-                <Cell className={cx(LINE, "num")}>{s.count}</Cell>
-                <Cell className={cx(LINE, "num")}>{money(s.sum)}</Cell>
-                <Cell className={FILL}>
-                  <span className="line-clamp-2">{s.name}</span>
-                </Cell>
-              </Row>
-            ))}
-          </Table>
-        )}
+        <ServiceSums rows={services} sum="Сумма" />
       </Card>
     </>
   );

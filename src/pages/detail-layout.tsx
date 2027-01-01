@@ -27,7 +27,7 @@ export function DetailLayout({
         {card}
         <div className="@container flex min-w-0 flex-col gap-4 side:min-h-0 side:flex-1">
           {tabs}
-          <div key={tab} className="no-bar @container relative flex flex-col gap-4 *:flex-none side:min-h-0 side:flex-1 side:overflow-y-auto side:rounded-card">
+          <div key={tab} data-pane className="no-bar @container relative flex flex-col gap-4 *:flex-none side:min-h-0 side:flex-1 side:overflow-y-auto side:rounded-card">
             {children}
           </div>
         </div>

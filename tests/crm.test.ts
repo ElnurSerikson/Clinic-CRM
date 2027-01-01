@@ -150,6 +150,28 @@ describe("запись", () => {
     const list = await t.query(api.doctors.upcoming, { id: doctorId });
     expect(list.map((a) => a._id)).toEqual([soon, later]);
   });
+  test("врач с ожидаемыми записями выключается только с подтверждением", async () => {
+    const free = await t.mutation(api.doctors.save, { lastName: "Второй", firstName: "Врач", specialization: "Хирург", active: true });
+    await t.mutation(api.appointments.create, booking({ date: addDays(today, 1) }));
+    const off = { ids: [doctorId, free, free], active: false };
+    expect(await t.mutation(api.doctors.setActive, { ...off, force: false })).toEqual({ done: [free], waiting: [doctorId] });
+    expect((await t.query(api.doctors.get, { id: doctorId }))!.active).toBe(true);
+    expect(await t.mutation(api.doctors.setActive, { ...off, force: true })).toEqual({ done: [doctorId], waiting: [] });
+    expect(await t.mutation(api.doctors.setActive, { ids: [doctorId], active: true, force: false })).toEqual({ done: [doctorId], waiting: [] });
+  });
+  test("у врача видны все записи, а в списке пациентов только побывавшие", async () => {
+    const other = (await t.mutation(api.patients.create, patient(2))).id!;
+    for (const [n, start] of [[-2, 600], [-1, 660]]) {
+      const id = await t.mutation(api.appointments.create, booking({ date: addDays(today, n), start }));
+      await t.run((ctx) => ctx.db.patch(id, visited));
+    }
+    const cancelled = await t.mutation(api.appointments.create, booking({ patientId: other }));
+    await t.mutation(api.appointments.cancel, { id: cancelled });
+    const r = await t.query(api.doctors.patients, { id: doctorId });
+    expect(r.visits).toHaveLength(3);
+    expect(r.visits.find((v) => v._id === cancelled)).toMatchObject({ cancelled: true, patient: "Тестов Пациент2" });
+    expect(r.patients).toMatchObject([{ _id: patientId, visits: 2, last: addDays(today, -1) }]);
+  });
   test("неактивного врача нет в расписании, даже если у него есть записи", async () => {
     await t.mutation(api.appointments.create, booking());
     expect(await t.query(api.appointments.day, { date: today })).toHaveLength(1);

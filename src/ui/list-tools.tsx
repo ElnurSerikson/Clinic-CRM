@@ -118,7 +118,7 @@ export function BulkBar({
 
 /* ---------- Действия строки ---------- */
 
-export type RowAction = { label: string; icon: LucideIcon; onClick: () => void };
+export type RowAction = { label: string; icon: LucideIcon; disabled?: boolean; onClick: () => void };
 
 /** Кнопки строки. В тесной таблице (контейнер уже 820 px) и в карточке телефона собраны в меню «⋯». */
 export function RowActions({ name, actions, menu }: { name: string; actions: RowAction[]; menu?: boolean }) {
@@ -127,7 +127,7 @@ export function RowActions({ name, actions, menu }: { name: string; actions: Row
       {!menu && (
         <div className="hidden @min-[820px]:flex">
           {actions.map((a) => (
-            <IconBtn key={a.label} icon={a.icon} label={a.label} className="size-9 hover:bg-white" onClick={a.onClick} />
+            <IconBtn key={a.label} icon={a.icon} label={a.label} disabled={a.disabled} className="size-9 hover:bg-white disabled:hover:bg-transparent" onClick={a.onClick} />
           ))}
         </div>
       )}
@@ -188,7 +188,7 @@ function MenuList({
 }) {
   const pop = useRef<HTMLDivElement>(null);
   useFloating({ pop, anchor: btn, box, back: btn, onClose });
-  const items = () => [...pop.current!.querySelectorAll<HTMLElement>("[role=menuitem]")];
+  const items = () => [...pop.current!.querySelectorAll<HTMLElement>("[role=menuitem]:not(:disabled)")];
   useEffect(() => items()[0]?.focus({ preventScroll: true }), []);
   const onKey = (e: KeyboardEvent) => {
     const list = items();
@@ -211,8 +211,9 @@ function MenuList({
           key={a.label}
           type="button"
           role="menuitem"
+          disabled={a.disabled}
           onClick={() => onPick(a)}
-          className="flex min-h-11 w-full items-center gap-3 rounded-fld px-3 text-left hover:bg-navy-t focus-visible:bg-navy-t focus-visible:outline-none"
+          className="flex min-h-11 w-full items-center gap-3 rounded-fld px-3 text-left enabled:hover:bg-navy-t focus-visible:bg-navy-t disabled:text-mut-2 focus-visible:outline-none"
         >
           <a.icon className="size-[18px] flex-none" />
           {a.label}
@@ -271,7 +272,13 @@ export function Pagination({
     onPage(n);
     // Длинную страницу листают снизу: следующую показываем с начала. Если начало и так видно, не дёргаем.
     const card = box.current!.parentElement!;
-    if (card.getBoundingClientRect().top < 0) scrollTo({ top: 0 });
+    const top = card.getBoundingClientRect().top;
+    // На странице врача прокручивается содержимое вкладки, а над секцией могут стоять другие.
+    const pane = card.closest("[data-pane]");
+    if (!pane) return void (top < 0 && scrollTo({ top: 0 }));
+    const inner = pane.scrollHeight > pane.clientHeight + 1;
+    const start = inner ? pane.getBoundingClientRect().top : 72;
+    if (top < start) (inner ? pane : window).scrollBy({ top: top - start });
   };
   const item = "num grid h-9 min-w-9 place-items-center rounded-full px-2 text-[13px] transition";
   const arrow = (label: string, Icon: LucideIcon, to: number) => (

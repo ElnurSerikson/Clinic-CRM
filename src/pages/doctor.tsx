@@ -1,32 +1,36 @@
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { ConvexError } from "convex/values";
-import { BriefcaseMedical, ChartColumn, Plus, Tags, Trash2, UsersRound } from "lucide-react";
+import { BriefcaseMedical, CalendarPlus, ChartColumn, Plus, Tags, Trash2, UsersRound } from "lucide-react";
 import { useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import type { WorkDay } from "../../convex/lib/schedule";
-import { dateShort, duration, EXCEPTION, money, month, monthYear, phone, plural, time, VISIT_TYPE } from "../lib/format";
+import { dateShort, duration, EXCEPTION, money, month, monthYear, phone, plural, soonest, time, VISIT_TYPE } from "../lib/format";
 import { useAutosave, type Autosave } from "../lib/autosave";
 import { ROWS, useAction, useLast, useMedia, useNow } from "../lib/hooks";
-import { Columns, Ranks } from "../ui/chart";
+import { Columns } from "../ui/chart";
 import { DateInput } from "../ui/date-picker";
 import { ExportBtn, stamp } from "../ui/export-btn";
+import { Pagination, usePageSize } from "../ui/list-tools";
 import { Drawer } from "../ui/overlay";
 import { Picker } from "../ui/picker";
 import { SaveError, SaveStatus } from "../ui/save-status";
 import { PageHead } from "../ui/toolbar";
 import { Options, Select } from "../ui/select";
+import { toast } from "../ui/toast";
 import { TimeInput } from "../ui/time-picker";
-import { Btn, Card, Cell, Empty, Field, IconBtn, Input, Kpi, Line, Loading, Note, Row, Segmented, Table, Tabs, cx } from "../ui/ui";
-import { BookingsDialog, type Booking } from "./bookings-dialog";
+import { Avatar, Btn, Card, Cell, Empty, Field, IconBtn, Input, Kpi, Line, Loading, Row, Segmented, Table, Tabs, Tag, cx } from "../ui/ui";
+import { AppointmentDrawer, type Target } from "./appointment-drawer";
+import { BookingsDialog, leavingText, type Booking } from "./bookings-dialog";
 import { checkDoctor, DoctorFields, fromDoctor, toDoctor, type DoctorDraft } from "./doctor-fields";
 import { fullName } from "../../convex/lib/model";
 import { DetailLayout } from "./detail-layout";
 import { PersonCard } from "./person-card";
 import { PersonPhoto } from "./person-photo";
 import { BirthField, ContactFields, IinField, NameFields, SexField, type PersonForm } from "./person-fields";
+import { FILL, LINE, ServiceSums, splitVisits, statusText, VisitTable } from "./visit-rows";
 
 type D = NonNullable<FunctionReturnType<typeof api.doctors.get>>;
 const TABS = {
@@ -178,7 +182,7 @@ function Work({ d, form }: { d: D; form: Form }) {
       {asking && !!booked?.length && (
         <BookingsDialog
           title="К врачу записаны пациенты"
-          text={`${plural(booked.length, "ожидаемая запись", "ожидаемые записи", "ожидаемых записей")}. Если выключить врача, они пропадут из общего расписания, но не отменятся. Перенести или отменить их можно на странице пациента, в «Посещениях».`}
+          text={leavingText(booked.length)}
           list={booked}
           back="Отмена"
           confirm="Выключить врача"
@@ -212,7 +216,7 @@ function WorkHours({ d, today }: { d: D; today: string }) {
     <>
       <div className="grid items-start gap-4 @min-[980px]:grid-cols-[minmax(0,1fr)_300px]">
         <WeekCard d={d} />
-        <Card title="Исключения" action={<Btn sm icon={Plus} onClick={() => setAdding(true)}>Добавить</Btn>}>
+        <Card title="Исключения" action={<Btn sm icon={Plus} className="max-sm:px-3" onClick={() => setAdding(true)}>Добавить</Btn>}>
           {d.exceptions.length ? (
             <ul className="grid gap-2">
               {d.exceptions.map((e) => (
@@ -428,43 +432,107 @@ function ExceptionForm({ d, today, onClose }: { d: D; today: string; onClose: ()
 function Services({ d }: { d: D }) {
   const all = useQuery(api.services.list);
   const setLink = useMutation(api.services.setLink);
-  const { run } = useAction();
-  // Назначенные врачу услуги сверху. Порядок запоминаем при открытии, чтобы строки не прыгали под рукой.
-  const [first] = useState(d.serviceIds);
+  const { busy, run } = useAction();
+  const cards = !useMedia(ROWS);
+  const [adding, setAdding] = useState(false);
   if (!all) return <Loading />;
-  const mine = (s: { _id: Id<"services"> }) => (first.includes(s._id) ? 0 : 1);
-  const items = [...all].sort((a, b) => mine(a) - mine(b) || a.name.localeCompare(b.name, "ru"));
+  const byName = [...all].sort((a, b) => a.name.localeCompare(b.name, "ru"));
+  const mine = byName.filter((s) => d.serviceIds.includes(s._id));
+  const link = (serviceId: Id<"services">, on: boolean) => run(() => setLink({ doctorId: d._id, serviceId, on }).then(() => true));
+  /** Вопроса нет: ошибку отменяют кнопкой в сообщении. */
+  const remove = async (s: (typeof all)[number]) => {
+    if (await link(s._id, false)) toast(`Услуга убрана: ${s.name}`, "ok", { label: "Отменить", onClick: () => void link(s._id, true) });
+  };
+  const bin = (s: (typeof all)[number]) => <IconBtn icon={Trash2} className="size-9" label={`Убрать услугу: ${s.name}`} disabled={busy} onClick={() => remove(s)} />;
+  const off = (s: (typeof all)[number]) => !s.active && <Tag>Неактивна</Tag>;
   return (
-    <Card title={`Оказываемые услуги · ${d.serviceIds.length}`}>
-      {!d.serviceIds.length && (
-        <div className="mb-3">
-          <Note>Без услуг к врачу нельзя записаться. Отметьте, что он делает.</Note>
-        </div>
+    <>
+      <Card title="Оказываемые услуги" action={<Btn sm icon={Plus} className="max-sm:px-3" onClick={() => setAdding(true)}>Добавить</Btn>}>
+        {!mine.length ? (
+          <Empty title="Без услуг к врачу нельзя записаться" />
+        ) : cards ? (
+          <ul className="grid grid-cols-1 gap-2">
+            {mine.map((s) => (
+              <Line key={s._id} title={s.name} note={duration(s.duration)} tag={off(s)} right={money(s.price)} side={bin(s)} />
+            ))}
+          </ul>
+        ) : (
+          <Table head={["Время", "Стоимость", "Услуга"]} min={0} tail tight>
+            {mine.map((s) => (
+              <Row key={s._id}>
+                <Cell className={cx(LINE, "num")}>{duration(s.duration)}</Cell>
+                <Cell className={cx(LINE, "num")}>{money(s.price)}</Cell>
+                <Cell className={FILL}>
+                  <span className="flex items-center gap-2">
+                    <span className="line-clamp-2">{s.name}</span>
+                    {off(s)}
+                  </span>
+                </Cell>
+                <Cell className="w-px py-0 pr-2 pl-0">{bin(s)}</Cell>
+              </Row>
+            ))}
+          </Table>
+        )}
+      </Card>
+      {adding && (
+        <Drawer title="Услуги врача" onClose={() => setAdding(false)}>
+          <div className="[&_.max-h-56]:max-h-none">
+            <Picker
+              placeholder="Начните вводить название"
+              items={byName.map((s) => ({ id: s._id, label: s.name, note: s.active ? `${money(s.price)} · ${duration(s.duration)}` : "Неактивна" }))}
+              selected={d.serviceIds}
+              onToggle={link}
+            />
+          </div>
+        </Drawer>
       )}
-      <div className="[&_.max-h-56]:max-h-none">
-        <Picker
-          placeholder="Начните вводить название"
-          items={items.map((s) => ({ id: s._id, label: s.name, note: s.active ? `${money(s.price)} · ${duration(s.duration)}` : "Неактивна" }))}
-          selected={d.serviceIds}
-          onToggle={(serviceId, on) => run(() => setLink({ doctorId: d._id, serviceId, on }))}
-        />
-      </div>
-    </Card>
+    </>
   );
 }
 
 /* ---------- Пациенты ---------- */
 
+/** Страница списка внутри секции. Короткому списку переключатель страниц не нужен. */
+function usePages<T>(rows: T[], section: string) {
+  const [n, setN] = useState(1);
+  const [size, setSize] = usePageSize(section);
+  const page = Math.min(n, Math.max(1, Math.ceil(rows.length / size)));
+  return {
+    here: rows.slice((page - 1) * size, page * size),
+    pages: rows.length > 10 && <Pagination page={page} size={size} total={rows.length} onPage={setN} onSize={setSize} />,
+  };
+}
+
 function Patients({ d }: { d: D }) {
   const data = useQuery(api.doctors.patients, { id: d._id });
+  return data ? <PatientLists d={d} data={data} /> : <Loading />;
+}
+
+function PatientLists({ d, data }: { d: D; data: FunctionReturnType<typeof api.doctors.patients> }) {
+  const { date: today, minute } = useNow();
   const navigate = useNavigate();
   const cards = !useMedia(ROWS);
-  if (!data) return <Loading />;
+  const [target, setTarget] = useState<Target | null>(null);
+  const { next, past } = splitVisits(data.visits, today);
+  const people = usePages(data.patients, "doctor.patients");
+  const history = usePages(past, "doctor.visits");
   const open = (id: Id<"patients">) => () => navigate(`/patients/${id}`);
+  const visits = (rows: typeof past) => <VisitTable rows={rows} head="Пациент" who={(v) => v.patient} onOpen={(id) => setTarget({ id })} />;
   return (
-    <div className="grid gap-4 @min-[1200px]:grid-cols-2">
+    <>
       <Card
-        title={`Список пациентов · ${data.patients.length}`}
+        title="Предстоящие визиты"
+        action={
+          // К выключенному врачу записать нельзя: его нет в расписании.
+          <Btn sm icon={CalendarPlus} className="max-sm:px-3" disabled={!d.active} onClick={() => setTarget({ date: today, start: soonest(minute), doctorId: d._id })}>
+            Записать
+          </Btn>
+        }
+      >
+        {visits(next)}
+      </Card>
+      <Card
+        title="Список пациентов"
         action={
           <ExportBtn
             name={`${fullName(d)}, список пациентов`}
@@ -477,65 +545,55 @@ function Patients({ d }: { d: D }) {
           <Empty title="Пациентов нет" />
         ) : cards ? (
           <ul className="grid grid-cols-1 gap-2">
-            {data.patients.map((p) => (
-              <Line key={p._id} title={p.name} note={phone(p.phone)} right={plural(p.visits, "визит", "визита", "визитов")} onClick={open(p._id)} />
+            {people.here.map((p) => (
+              <Line
+                key={p._id}
+                lead={<Avatar name={p.name} src={p.photo} size="size-9 text-xs" />}
+                title={p.name}
+                note={phone(p.phone)}
+                right={plural(p.visits, "визит", "визита", "визитов")}
+                onClick={open(p._id)}
+              />
             ))}
           </ul>
         ) : (
-          <Table head={["ФИО", "Телефон", ["Визиты", "right"], "Последний"]} min={0} tight>
-            {data.patients.map((p) => (
+          <Table head={["ФИО", "Телефон", ["Визиты", "right"], "Последний визит"]} min={0} tight>
+            {people.here.map((p) => (
               <Row key={p._id} onClick={open(p._id)}>
-                <Cell>
-                  <Link to={`/patients/${p._id}`} className="font-medium" onClick={(e) => e.stopPropagation()}>
-                    {p.name}
-                  </Link>
+                <Cell className={FILL}>
+                  <span className="flex items-center gap-3">
+                    <Avatar name={p.name} src={p.photo} size="size-9 text-xs" />
+                    <Link to={`/patients/${p._id}`} className="line-clamp-2" onClick={(e) => e.stopPropagation()}>
+                      {p.name}
+                    </Link>
+                  </span>
                 </Cell>
-                <Cell className="num whitespace-nowrap">{phone(p.phone)}</Cell>
-                <Cell right>{p.visits}</Cell>
-                <Cell className="whitespace-nowrap">{dateShort(p.last)}</Cell>
+                <Cell className={cx(LINE, "num")}>{phone(p.phone)}</Cell>
+                <Cell right className={LINE}>
+                  {p.visits}
+                </Cell>
+                <Cell className={cx(LINE, "num")}>{dateShort(p.last)}</Cell>
               </Row>
             ))}
           </Table>
         )}
+        {people.pages}
       </Card>
       <Card
         title="История визитов"
         action={
           <ExportBtn
             name={`${fullName(d)}, история визитов`}
-            head={["Дата", "Пациент", "Услуга", "Тип визита"]}
-            rows={data.visits.map((v) => [stamp(v.date, v.start), v.patient, v.service, VISIT_TYPE[v.visitType]])}
+            head={["Дата", "Статус", "Пациент", "Услуга", "Тип визита"]}
+            rows={past.map((v) => [stamp(v.date, v.start), statusText(v), v.patient, v.service, VISIT_TYPE[v.visitType]])}
           />
         }
       >
-        {!data.visits.length ? (
-          <Empty title="Визитов нет" />
-        ) : cards ? (
-          <ul className="grid grid-cols-1 gap-2">
-            {data.visits.map((v) => (
-              <Line key={v._id} title={v.patient} note={v.service} right={dateShort(v.date)} onClick={open(v.patientId)} />
-            ))}
-          </ul>
-        ) : (
-          <Table head={["Дата", "Пациент", "Услуга", "Тип визита"]} min={0} tight>
-            {data.visits.map((v) => (
-              <Row key={v._id} onClick={open(v.patientId)}>
-                <Cell className="num whitespace-nowrap">
-                  {dateShort(v.date)}, {time(v.start)}
-                </Cell>
-                <Cell>
-                  <Link to={`/patients/${v.patientId}`} className="font-medium" onClick={(e) => e.stopPropagation()}>
-                    {v.patient}
-                  </Link>
-                </Cell>
-                <Cell>{v.service}</Cell>
-                <Cell>{VISIT_TYPE[v.visitType]}</Cell>
-              </Row>
-            ))}
-          </Table>
-        )}
+        {visits(history.here)}
+        {history.pages}
       </Card>
-    </div>
+      {target && <AppointmentDrawer target={target} onClose={() => setTarget(null)} />}
+    </>
   );
 }
 
@@ -558,11 +616,15 @@ function Analytics({ d, today }: { d: D; today: string }) {
       <div className="self-start justify-self-start rounded-full bg-white">
         <Segmented label="Период" options={{ "3": "3 месяца", "6": "6 месяцев", "12": "Год" }} value={months} onChange={setMonths} />
       </div>
-      <div className="grid gap-4 @min-[360px]:grid-cols-2 @min-[760px]:grid-cols-4">
-        <Kpi label="Пациенты">{data.patients}</Kpi>
-        <Kpi label="Приёмы">{data.visits}</Kpi>
+      {/* Деньги и визиты двумя рядами на всю ширину, как у пациента. */}
+      <div className="grid gap-4 @min-[360px]:grid-cols-2 @min-[360px]:@max-[540px]:*:first:col-span-2 @min-[540px]:grid-cols-3">
         <Kpi label="Выручка">{money(data.revenue)}</Kpi>
         <Kpi label="Средний чек">{money(data.averageCheck)}</Kpi>
+        <Kpi label="Загруженность">{data.load}%</Kpi>
+      </div>
+      <div className="grid gap-4 @min-[360px]:grid-cols-2">
+        <Kpi label="Пациенты">{data.patients}</Kpi>
+        <Kpi label="Визиты">{data.visits}</Kpi>
       </div>
       <div className="grid gap-4 @min-[700px]:grid-cols-2">
         <Card title="Посещения" action={byMonth("посещения по месяцам", "Визиты", "visits")}>
@@ -571,28 +633,16 @@ function Analytics({ d, today }: { d: D; today: string }) {
         <Card title="Выручка" action={byMonth("выручка по месяцам", "Выручка, ₸", "revenue")}>
           <Columns format={money} data={data.byMonth.map((m) => ({ label: label(m.month), value: m.revenue }))} />
         </Card>
-        <Card title={`Загруженность · ${data.load}%`} action={byMonth("загруженность по месяцам", "Загруженность, %", "load")}>
-          <Columns max={100} format={(n) => `${n}%`} data={data.byMonth.map((m) => ({ label: label(m.month), value: m.load }))} />
-        </Card>
-        <Card
-          title="Структура услуг"
-          action={
-            <ExportBtn
-              name={`${fullName(d)}, структура услуг`}
-              head={["Услуга", "Визиты", "Выручка, ₸"]}
-              rows={data.services.map((s) => [s.name, s.visits, s.revenue])}
-            />
-          }
-        >
-          <Ranks
-            data={data.services.map((s) => ({
-              label: s.name,
-              value: s.visits,
-              note: `${plural(s.visits, "визит", "визита", "визитов")} · ${money(s.revenue)}`,
-            }))}
-          />
-        </Card>
       </div>
+      <Card title="Загруженность" action={byMonth("загруженность по месяцам", "Загруженность, %", "load")}>
+        <Columns max={100} format={(n) => `${n}%`} data={data.byMonth.map((m) => ({ label: label(m.month), value: m.load }))} />
+      </Card>
+      <Card
+        title="Оказанные услуги"
+        action={<ExportBtn name={`${fullName(d)}, оказанные услуги`} head={["Услуга", "Количество", "Выручка, ₸"]} rows={data.services.map((s) => [s.name, s.visits, s.revenue])} />}
+      >
+        <ServiceSums rows={data.services.map((s) => ({ name: s.name, count: s.visits, sum: s.revenue }))} sum="Выручка" />
+      </Card>
     </>
   );
 }

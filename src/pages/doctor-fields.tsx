@@ -35,20 +35,18 @@ export function checkDoctor(f: DoctorDraft) {
 export function DoctorFields({
   value: f,
   set,
-  wide,
   children,
   hint,
 }: {
   value: DoctorDraft;
   set: (p: Partial<DoctorDraft>, when?: "pause") => void;
-  wide?: string;
   /** Поле после специализации. */
   children?: ReactNode;
   hint?: string;
 }) {
   return (
     <>
-      <Field label="Специализация" className={wide}>
+      <Field label="Специализация">
         <Input required placeholder="Например, терапевт" value={f.specialization} onChange={(e) => set({ specialization: e.target.value }, "pause")} />
       </Field>
       {children}

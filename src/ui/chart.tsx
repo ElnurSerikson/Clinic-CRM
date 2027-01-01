@@ -52,24 +52,3 @@ export function Columns({ data, format, max }: { data: Point[]; format: (n: numb
     </figure>
   );
 }
-
-/** Горизонтальный рейтинг: подпись, полоса, значение. */
-export function Ranks({ data }: { data: { label: string; value: number; note: string }[] }) {
-  const top = Math.max(...data.map((d) => d.value), 1);
-  if (!data.length) return <Empty title="Данных нет" />;
-  return (
-    <ul className="grid gap-3">
-      {data.map((d) => (
-        <li key={d.label} className="grid gap-1.5">
-          <div className="flex justify-between gap-3">
-            <span className="min-w-0">{d.label}</span>
-            <span className="num flex-none text-mut">{d.note}</span>
-          </div>
-          <div aria-hidden className="h-2 rounded bg-grey">
-            <div className="h-full rounded bg-navy-2" style={{ width: `${(d.value / top) * 100}%` }} />
-          </div>
-        </li>
-      ))}
-    </ul>
-  );
-}

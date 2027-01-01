@@ -56,9 +56,9 @@ const bind = ({ value: f, onChange }: Part, k: keyof PersonForm) => ({
   onChange: (e: { target: { value: string } }) => onChange({ ...f, [k]: e.target.value }),
 });
 
-export const NameFields = ({ wide, ...p }: Part & { wide?: string }) => (
+export const NameFields = (p: Part) => (
   <>
-    <Field label="Фамилия" className={wide}>
+    <Field label="Фамилия">
       <Input required autoComplete="off" placeholder="Например, Ахметова" {...bind(p, "lastName")} />
     </Field>
     <Field label="Имя">
@@ -101,15 +101,14 @@ export const IinField = (p: Part) => (
 export const ContactFields = ({
   phoneRequired,
   email = true,
-  wide,
   ...p
-}: Part & { phoneRequired?: boolean; email?: boolean; wide?: string }) => (
+}: Part & { phoneRequired?: boolean; email?: boolean }) => (
   <>
     <Field label="Телефон">
       <Input type="tel" required={phoneRequired} placeholder="+7 700 000 00 00" autoComplete="off" {...bind(p, "phone")} />
     </Field>
     {email && (
-      <Field label="Электронная почта" className={wide}>
+      <Field label="Электронная почта">
         <Input type="email" autoComplete="off" placeholder="name@mail.kz" {...bind(p, "email")} />
       </Field>
     )}
@@ -120,19 +119,17 @@ export const ContactFields = ({
 export const PersonFields = ({
   phoneRequired,
   email = false,
-  wide,
   ...p
 }: Part & {
   phoneRequired?: boolean;
   email?: boolean;
   /** Класс длинных полей (фамилия, почта), когда форма в две колонки. Сетку задаёт тот, кто ставит поля. */
-  wide?: string;
 }) => (
   <>
-    <NameFields {...p} wide={wide} />
+    <NameFields {...p} />
     <BirthField {...p} />
     <SexField {...p} />
     <IinField {...p} />
-    <ContactFields {...p} phoneRequired={phoneRequired} email={email} wide={wide} />
+    <ContactFields {...p} phoneRequired={phoneRequired} email={email} />
   </>
 );

@@ -215,6 +215,29 @@ export const upcoming = query({
   handler: async (ctx, { id }) => toBookings(ctx, await bookedAhead(ctx, id)),
 });
 
+/**
+ * Включить или выключить, сразу нескольких. Удаления нет: на враче держатся записи и платежи.
+ * Без force врачи с ожидаемыми записями остаются включёнными, и мы сообщаем, кто это.
+ */
+export const setActive = mutation({
+  args: { ids: v.array(v.id("doctors")), active: v.boolean(), force: v.boolean() },
+  handler: async (ctx, { ids, active, force }) => {
+    const done: Id<"doctors">[] = [];
+    const waiting: Id<"doctors">[] = [];
+    for (const id of new Set(ids)) {
+      const d = await ctx.db.get(id);
+      if (!d || d.active === active) continue;
+      if (!active && !force && (await bookedAhead(ctx, id)).length) {
+        waiting.push(id);
+        continue;
+      }
+      await ctx.db.patch(id, { active });
+      done.push(id);
+    }
+    return { done, waiting };
+  },
+});
+
 /** Будущие записи, которые после изменения окажутся вне рабочего времени. */
 async function conflicts(ctx: MutationCtx, d: Doc<"doctors">, week: WorkDay[], ex: Exception[]) {
   const current = await loadExceptions(ctx, d._id);
@@ -287,51 +310,49 @@ export const removeException = mutation({
   handler: (ctx, { id }) => ctx.db.delete(id),
 });
 
+/** Все записи врача и его пациенты. Пациент в списке один раз, считаем только состоявшиеся визиты. */
 export const patients = query({
   args: { id: v.id("doctors") },
   handler: async (ctx, { id }) => {
-    const rows = (
-      await ctx.db
-        .query("appointments")
-        .withIndex("by_doctor", (q) => q.eq("doctorId", id))
-        .order("desc")
-        .collect()
-    )
-      .filter((a) => !a.cancelledAt && a.status === "visited")
-      // Индекс знает только дату: внутри дня сортируем по времени.
-      .sort((a, b) => b.date.localeCompare(a.date) || b.start - a.start);
-    const people = new Map<
-      Id<"patients">,
-      { _id: Id<"patients">; name: string; phone?: string; visits: number; last: string }
-    >();
+    const rows = await ctx.db
+      .query("appointments")
+      .withIndex("by_doctor", (q) => q.eq("doctorId", id))
+      .order("desc")
+      .collect();
+    const [people, services] = await Promise.all([
+      Promise.all([...new Set(rows.map((a) => a.patientId))].map((x) => ctx.db.get(x))),
+      Promise.all([...new Set(rows.map((a) => a.serviceId))].map((x) => ctx.db.get(x))),
+    ]);
+    const person = new Map(people.flatMap((p) => (p ? [[p._id, p] as const] : [])));
+    const service = new Map(services.flatMap((x) => (x ? [[x._id, x.name] as const] : [])));
+    // Записи идут от новых к старым: первый состоявшийся визит в списке — последний по дате.
+    const seen = new Map<Id<"patients">, { visits: number; last: string }>();
     for (const a of rows) {
-      const seen = people.get(a.patientId);
-      if (seen) seen.visits++;
-      else {
-        const p = await ctx.db.get(a.patientId);
-        if (p)
-          people.set(p._id, {
-            _id: p._id,
-            name: fullName(p),
-            phone: p.phone,
-            visits: 1,
-            last: a.date,
-          });
-      }
+      if (a.cancelledAt || a.status !== "visited") continue;
+      const x = seen.get(a.patientId);
+      if (x) x.visits++;
+      else seen.set(a.patientId, { visits: 1, last: a.date });
     }
     return {
-      patients: [...people.values()],
-      visits: await Promise.all(
-        rows.slice(0, 100).map(async (a) => ({
+      patients: await Promise.all(
+        [...seen].flatMap(([pid, x]) => {
+          const p = person.get(pid);
+          return p ? [photoUrl(ctx, p).then((photo) => ({ _id: pid, name: fullName(p), phone: p.phone, photo, ...x }))] : [];
+        }),
+      ),
+      visits: rows.map((a) => {
+        const p = person.get(a.patientId);
+        return {
           _id: a._id,
           date: a.date,
           start: a.start,
           visitType: a.visitType,
-          patientId: a.patientId,
-          patient: people.get(a.patientId)?.name ?? "—",
-          service: (await ctx.db.get(a.serviceId))?.name ?? "—",
-        })),
-      ),
+          status: a.status,
+          cancelled: a.cancelledAt !== undefined,
+          patient: p ? fullName(p) : "—",
+          service: service.get(a.serviceId) ?? "—",
+        };
+      }),
     };
   },
 });

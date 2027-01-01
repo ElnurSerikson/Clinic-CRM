@@ -1,18 +1,22 @@
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { UserPlus } from "lucide-react";
-import { useState } from "react";
+import { Ban, CalendarPlus, CircleCheck, Pencil, UserPlus } from "lucide-react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
-import { plural } from "../lib/format";
+import { plain } from "../../convex/lib/text";
+import { plural, soonest } from "../lib/format";
 import { useAction, useLast, useNow } from "../lib/hooks";
 import { DateInput } from "../ui/date-picker";
+import { BulkBar, Check44, RowActions, useSelection, type RowAction } from "../ui/list-tools";
 import { Drawer } from "../ui/overlay";
 import { Chips, Filters, PageHead, SearchBox, Sort, sortBy, type SortOption } from "../ui/toolbar";
 import { toast } from "../ui/toast";
 import { Options, Select } from "../ui/select";
 import { Avatar, Btn, Card, Empty, Field, Loading, Tag, Toggle } from "../ui/ui";
+import { AppointmentDrawer, type Target } from "./appointment-drawer";
+import { BookingsDialog, leavingText } from "./bookings-dialog";
 import { checkDoctor, DoctorFields, fromDoctor, toDoctor } from "./doctor-fields";
 import { PersonFields } from "./person-fields";
 
@@ -35,22 +39,35 @@ const SORT = {
 } satisfies Record<string, SortOption<D>>;
 const SORT0: keyof typeof SORT = "name";
 const NONE = { spec: "", service: "" as Id<"services"> | "", free: "", date: "", status: "" };
+const START = { q: "", chip: "all" as keyof typeof CHIPS, f: NONE, sort: SORT0 as keyof typeof SORT };
+/** Где был список, когда открыли карточку: после возврата он на том же месте. */
+let kept: typeof START | null = null;
 
 export function DoctorsPage() {
   const { date: today, minute } = useNow(15);
-  const [q, setQ] = useState("");
-  const [chip, setChip] = useState<keyof typeof CHIPS>("all");
-  const [f, setF] = useState(NONE);
-  const [sort, setSort] = useState<keyof typeof SORT>(SORT0);
+  const [first] = useState(kept ?? START);
+  useEffect(() => {
+    kept = null;
+  }, []);
+  const [q, setQ] = useState(first.q);
+  const [chip, setChip] = useState(first.chip);
+  const [f, setF] = useState(first.f);
+  const [sort, setSort] = useState(first.sort);
   const [adding, setAdding] = useState(false);
+  const [target, book] = useState<Target | null>(null);
+  /** Врач, которого выключают, а к нему ещё записаны: сначала показываем записи. */
+  const [asking, ask] = useState<D | null>(null);
+  const setActive = useMutation(api.doctors.setActive);
+  const { busy, run } = useAction();
   const navigate = useNavigate();
   const onDate = f.free === "date" && f.date ? f.date : undefined;
   const rows = useLast(useQuery(api.doctors.list, { today, minute, onDate }));
   const services = useQuery(api.services.list);
 
+  const text = plain(q);
   const filtered = (rows ?? []).filter(
     (d) =>
-      `${d.name} ${d.specialization}`.toLowerCase().includes(q.trim().toLowerCase()) &&
+      text.split(/\s+/).every((w) => plain(`${d.name} ${d.specialization}`).includes(w)) &&
       (!f.spec || d.specialization === f.spec) &&
       (!f.service || d.serviceIds.includes(f.service)) &&
       (!f.free ||
@@ -59,6 +76,37 @@ export function DoctorsPage() {
   );
   const shown = sortBy(filtered.filter(inChip[chip]), SORT[sort]);
   const specs = [...new Set(rows?.map((d) => d.specialization))].sort((a, b) => a.localeCompare(b, "ru"));
+
+  const ids = shown.map((d) => d._id);
+  const sel = useSelection(ids, ids);
+  const chosen = shown.filter((d) => sel.has(d._id));
+
+  const open = (d: D) => {
+    kept = { q, chip, f, sort };
+    navigate(`/doctors/${d._id}`);
+  };
+  /** Вопроса нет, пока нет записей: ошибку отменяют кнопкой в сообщении. */
+  const turn = async (list: D[], active: boolean, force = false) => {
+    const r = await run(() => setActive({ ids: list.map((d) => d._id), active, force }));
+    if (!r) return;
+    const { done, waiting } = r;
+    if (list.length === 1 && waiting.length) return ask(list[0]);
+    const left = waiting.length ? `Остались с предстоящими записями: ${waiting.length}` : "";
+    if (!done.length) return left && toast(left, "bad");
+    const what = done.length === 1 ? list.find((d) => d._id === done[0])!.name : plural(done.length, "врач", "врача", "врачей");
+    toast(`${active ? "Включено" : "Выключено"}: ${what}${left && `. ${left}`}`, "ok", {
+      label: "Отменить",
+      onClick: () => void run(() => setActive({ ids: done, active: !active, force: true })),
+    });
+  };
+  const actions = (d: D): RowAction[] => [
+    { label: "Изменить", icon: Pencil, onClick: () => open(d) },
+    // Выключенного врача нет в расписании, записать к нему нельзя.
+    { label: "Записать на приём", icon: CalendarPlus, disabled: !d.active, onClick: () => book({ date: today, start: soonest(minute), doctorId: d._id }) },
+    d.active
+      ? { label: "Выключить", icon: Ban, onClick: () => turn([d], false) }
+      : { label: "Включить", icon: CircleCheck, onClick: () => turn([d], true) },
+  ];
 
   return (
     <>
@@ -130,22 +178,47 @@ export function DoctorsPage() {
       {!rows ? (
         <Loading />
       ) : shown.length ? (
-        <ul className="grid grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-4">
-          {shown.map((d) => (
-            <li key={d._id}>
-              <Link to={`/doctors/${d._id}`} className="group grid h-full content-start justify-items-center gap-3 rounded-card bg-white p-5 text-center transition hover:bg-navy-t">
-                <Avatar name={d.name} src={d.photo} size="size-20 text-xl" />
-                <span>
-                  <b className="block text-[17px] leading-snug font-medium">{d.name}</b>
-                  <span className="text-mut">{d.specialization}</span>
-                </span>
-                <span className="flex flex-wrap justify-center gap-1.5">
-                  <Tag tone="soft">{plural(d.serviceIds.length, "услуга", "услуги", "услуг")}</Tag>
-                  <Tag tone={d.active ? "ok" : "soft"}>{d.active ? "Активен" : "Неактивен"}</Tag>
-                </span>
-              </Link>
-            </li>
-          ))}
+        // Узкая карточка (две в ряд на планшете) чуть плотнее. Фото ровно по высоте текста.
+        <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,300px),1fr))] gap-4 xl:grid-cols-[repeat(auto-fill,minmax(350px,1fr))] xl:gap-5">
+          {shown.map((d) => {
+            const [last, rest] = d.name.split(/ (.*)/, 2);
+            return (
+              <li
+                key={d._id}
+                data-on={sel.has(d._id) || undefined}
+                onClick={() => open(d)}
+                className="group @container relative cursor-pointer rounded-card bg-white transition hover:bg-navy-t data-on:bg-navy-t"
+              >
+                <div className="flex items-center gap-3.5 p-[18px] @min-[330px]:gap-5 @min-[330px]:p-6">
+                  <Avatar name={d.name} src={d.photo} size="size-24 text-2xl @min-[330px]:size-[104px] @min-[330px]:text-[26px]" />
+                  <div className="min-w-0 flex-1">
+                    <Link
+                      to={`/doctors/${d._id}`}
+                      className="block text-base leading-[22px] font-medium"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+                        e.preventDefault();
+                        open(d);
+                      }}
+                    >
+                      <span className="block truncate pr-7">{last}</span>
+                      <span className="block truncate">{rest}</span>
+                    </Link>
+                    <p className="mt-0.5 truncate leading-5 text-mut">{d.specialization}</p>
+                    <div className="mt-2 flex flex-wrap gap-1.5 @min-[330px]:mt-3.5 [&>span]:px-2.5">
+                      <Tag tone="soft">{d.serviceIds.length ? plural(d.serviceIds.length, "услуга", "услуги", "услуг") : "Нет услуг"}</Tag>
+                      <Tag tone={d.active ? "ok" : "soft"}>{d.active ? "Активен" : "Неактивен"}</Tag>
+                    </div>
+                  </div>
+                </div>
+                <Check44 label={`Выбрать: ${d.name}`} checked={sel.has(d._id)} onChange={(on, shift) => sel.toggle(d._id, on, shift)} className="absolute -top-0.5 -left-0.5 @min-[330px]:top-0.5 @min-[330px]:left-0.5" />
+                <div className="absolute top-0.5 right-0.5 @min-[330px]:top-1.5 @min-[330px]:right-1.5">
+                  <RowActions menu name={d.name} actions={actions(d)} />
+                </div>
+              </li>
+            );
+          })}
         </ul>
       ) : (
         <Card>
@@ -165,9 +238,38 @@ export function DoctorsPage() {
           </Empty>
         </Card>
       )}
+      <BulkBar count={sel.picked.length} total={shown.length} onAll={sel.everything} onClear={sel.clear}>
+        {chosen.some((d) => !d.active) && (
+          <Btn sm variant="white" icon={CircleCheck} disabled={busy} onClick={() => turn(chosen, true)}>
+            Включить
+          </Btn>
+        )}
+        {chosen.some((d) => d.active) && (
+          <Btn sm variant="white" icon={Ban} disabled={busy} onClick={() => turn(chosen, false)}>
+            Выключить
+          </Btn>
+        )}
+      </BulkBar>
+      {target && <AppointmentDrawer target={target} onClose={() => book(null)} />}
+      {asking && (
+        <Leaving
+          d={asking}
+          onClose={() => ask(null)}
+          onConfirm={() => {
+            ask(null);
+            turn([asking], false, true);
+          }}
+        />
+      )}
       {adding && <DoctorForm onClose={() => setAdding(false)} onCreated={(id) => navigate(`/doctors/${id}`)} />}
     </>
   );
+}
+
+function Leaving({ d, onClose, onConfirm }: { d: D; onClose: () => void; onConfirm: () => void }) {
+  const list = useQuery(api.doctors.upcoming, { id: d._id });
+  if (!list) return null;
+  return <BookingsDialog title="К врачу записаны пациенты" text={leavingText(list.length)} list={list} back="Отмена" confirm="Выключить врача" onConfirm={onConfirm} onClose={onClose} />;
 }
 
 function DoctorForm({ onClose, onCreated }: { onClose: () => void; onCreated: (id: Id<"doctors">) => void }) {
@@ -180,14 +282,19 @@ function DoctorForm({ onClose, onCreated }: { onClose: () => void; onCreated: (i
       title="Новый врач"
       onClose={onClose}
       footer={
-        <Btn type="submit" form="doctor" disabled={busy}>
-          Добавить врача
-        </Btn>
+        <>
+          <Btn variant="soft" onClick={onClose}>
+            Отмена
+          </Btn>
+          <Btn type="submit" form="doctor" disabled={busy}>
+            Добавить врача
+          </Btn>
+        </>
       }
     >
       <form
         id="doctor"
-        className="grid gap-3 sm:grid-cols-2"
+        className="grid gap-3"
         onSubmit={async (e) => {
           e.preventDefault();
           const problem = checkDoctor(f);
@@ -196,11 +303,9 @@ function DoctorForm({ onClose, onCreated }: { onClose: () => void; onCreated: (i
           if (id) onCreated(id);
         }}
       >
-        <PersonFields value={f.person} onChange={(person) => set({ person })} email wide="sm:col-span-2" />
-        <DoctorFields value={f} set={set} wide="sm:col-span-2" hint="По нему считается стаж" />
-        <div className="sm:col-span-2">
-          <Toggle label="Врач активен" hint="Виден в расписании и доступен для новых записей" checked={f.active} onChange={(active) => set({ active })} />
-        </div>
+        <PersonFields value={f.person} onChange={(person) => set({ person })} email />
+        <DoctorFields value={f} set={set} hint="По нему считается стаж" />
+        <Toggle label="Врач активен" hint="Виден в расписании и доступен для новых записей" checked={f.active} onChange={(active) => set({ active })} />
       </form>
     </Drawer>
   );

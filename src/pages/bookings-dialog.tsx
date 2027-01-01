@@ -1,10 +1,14 @@
 import type { FunctionReturnType } from "convex/server";
 import type { api } from "../../convex/_generated/api";
-import { dateShort, time } from "../lib/format";
+import { dateShort, plural, time } from "../lib/format";
 import { Dialog } from "../ui/overlay";
 import { Btn } from "../ui/ui";
 
 export type Booking = FunctionReturnType<typeof api.doctors.upcoming>[number];
+
+/** Почему переспрашиваем, когда выключают врача с записями. */
+export const leavingText = (n: number) =>
+  `${plural(n, "ожидаемая запись", "ожидаемые записи", "ожидаемых записей")}. Если выключить врача, они пропадут из общего расписания, но не отменятся. Перенести или отменить их можно на странице врача, в «Пациентах».`;
 
 /** Предупреждение о будущих записях врача, которые затронет изменение: список и выбор «оставить» или «всё равно». */
 export function BookingsDialog({
