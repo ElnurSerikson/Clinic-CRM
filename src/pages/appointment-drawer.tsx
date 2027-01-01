@@ -13,6 +13,7 @@ import { DurationSelect } from "../ui/duration-select";
 import { Options, Select } from "../ui/select";
 import { TimeInput } from "../ui/time-picker";
 import { Actions, Area, Btn, Fact, Facts, Field, Group, Loading, MoneyInput, Note, Segmented, Tag, Toggle } from "../ui/ui";
+import { MethodPicker, type Method } from "./method-picker";
 import { PatientBlock } from "./patient-block";
 
 type Rec = NonNullable<FunctionReturnType<typeof api.appointments.get>>;
@@ -322,7 +323,7 @@ function Payment({ rec, price, beforePay }: { rec: Rec; price: number; beforePay
 /** Форма фиксации платежа. Используется в расписании и при погашении долга в карточке пациента. */
 export function PayForm({ id, left, before }: { id: Id<"appointments">; left: number; before?: () => Promise<boolean> }) {
   const [amount, setAmount] = useState<number | null>(left);
-  const [method, setMethod] = useState<keyof typeof METHOD>("card");
+  const [method, setMethod] = useState<Method>("card");
   const pay = useMutation(api.appointments.pay);
   const { current } = useStaff();
   const { busy, run } = useAction();
@@ -332,7 +333,7 @@ export function PayForm({ id, left, before }: { id: Id<"appointments">; left: nu
       <Field label="Сумма оплаты" hint={tooMuch ? `Больше остатка: ${money(left)}` : undefined}>
         <MoneyInput placeholder="Вся сумма или часть" value={amount} onChange={setAmount} aria-invalid={tooMuch} />
       </Field>
-      <Segmented label="Способ оплаты" options={METHOD} value={method} onChange={setMethod} />
+      <MethodPicker value={method} onChange={setMethod} />
       <Actions>
         {current && <p className="min-w-0 text-[12.5px] text-mut">Оплату принимает {current.name}</p>}
         <Btn

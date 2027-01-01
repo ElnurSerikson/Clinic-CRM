@@ -8,7 +8,7 @@ import { Select } from "../ui/select";
 import { toast } from "../ui/toast";
 import { Actions, Btn, IconBtn, Input, Note } from "../ui/ui";
 
-/** Редактируемый справочник категорий: услуги и расходы. */
+/** Редактируемый справочник категорий: услуги, доходы и расходы. */
 export function CategoriesDrawer<Id extends string>({
   title,
   items,
@@ -17,6 +17,7 @@ export function CategoriesDrawer<Id extends string>({
   onSave,
   onRemove,
   onClose,
+  children,
 }: {
   title: string;
   items: { _id: Id; name: string }[];
@@ -26,6 +27,8 @@ export function CategoriesDrawer<Id extends string>({
   onSave: (name: string, id?: Id) => Promise<unknown>;
   onRemove: (id: Id, moveTo?: Id) => Promise<{ used: number }>;
   onClose: () => void;
+  /** Переключатель справочников над списком. */
+  children?: ReactNode;
 }) {
   const [name, setName] = useState("");
   const [move, setMove] = useState<{ id: Id; used: number; to: Id | "" } | null>(null);
@@ -40,6 +43,7 @@ export function CategoriesDrawer<Id extends string>({
   };
   return (
     <Drawer title={title} onClose={onClose}>
+      {children}
       <form
         className="flex gap-2"
         onSubmit={async (e) => {

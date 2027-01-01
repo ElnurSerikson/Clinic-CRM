@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import {
+  addPayment,
   appointmentMoney,
   assertAvailable,
   checkMoney,
@@ -254,24 +255,9 @@ export const pay = mutation({
     staffId: v.id("staff"),
     comment: v.optional(v.string()),
   },
-  handler: async (ctx, { id, amount, method, staffId, comment }) => {
+  handler: async (ctx, { id, ...p }) => {
     const a = await live(ctx, id);
-    if (a.status !== "visited") fail("Сначала отметьте, что пациент пришёл");
-    checkMoney(amount);
-    await must(ctx.db.get(staffId), "Сотрудник не найден");
-    const { left } = await appointmentMoney(ctx, a);
-    if (amount > left) fail("Сумма больше остатка к оплате");
-    await ctx.db.insert("payments", {
-      appointmentId: id,
-      patientId: a.patientId,
-      doctorId: a.doctorId,
-      serviceId: a.serviceId,
-      amount,
-      method,
-      staffId,
-      comment: comment?.trim() || undefined,
-      paidAt: Date.now(),
-    });
+    await addPayment(ctx, a, p);
     await recomputePatient(ctx, a.patientId);
   },
 });

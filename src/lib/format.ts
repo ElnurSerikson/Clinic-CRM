@@ -1,4 +1,4 @@
-import { clinicNow, isDate } from "../../convex/lib/schedule";
+import { clinicNow, dayStartTs, isDate } from "../../convex/lib/schedule";
 
 const nf = new Intl.NumberFormat("ru-RU");
 export const num = (n: number) => nf.format(n);
@@ -45,7 +45,8 @@ export function maskTime(s: string, prev: string) {
 }
 export const dateTime = (ts: number) => {
   const n = clinicNow(ts);
-  return `${dateShort(n.date)}, ${time(n.minute)}`;
+  // Ровно полночь — оплату внесли прошлым числом, время неизвестно.
+  return ts === dayStartTs(n.date) ? dateShort(n.date) : `${dateShort(n.date)}, ${time(n.minute)}`;
 };
 
 export function duration(min: number) {
@@ -76,8 +77,8 @@ export const VISIT_TYPE = {
   surgery: "Операция",
 } as const;
 export const STATUS = { booked: "Записан", visited: "Посетил", noshow: "Не явился" } as const;
-export const METHOD = { cash: "Наличные", card: "Карта", qr: "QR" } as const;
-export const OUT_METHOD = { ...METHOD, transfer: "Перевод" } as const;
+export const METHOD = { cash: "Наличные", card: "Карта", qr: "QR", transfer: "Перевод" } as const;
+export const SALARY = { salary: "Оклад", advance: "Аванс", bonus: "Премия" } as const;
 export const SEX = { m: "Мужской", f: "Женский" } as const;
 export const EXCEPTION = {
   vacation: "Отпуск",

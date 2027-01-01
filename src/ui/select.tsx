@@ -175,6 +175,7 @@ export function List({
   back,
   box,
   fit = 320,
+  empty = "Нет вариантов",
   onActive,
   onPick,
   onClose,
@@ -187,6 +188,8 @@ export function List({
   back: RefObject<HTMLElement | null>;
   box: RefObject<HTMLElement | null>;
   fit?: number;
+  /** Что написать, когда показать нечего. */
+  empty?: string;
   onActive: (i: number) => void;
   onPick: (i: number) => void;
   onClose: () => void;
@@ -209,7 +212,7 @@ export function List({
       onClick={(e) => e.preventDefault()}
       className="fixed inset-auto scroll-py-1.5 overflow-y-auto overscroll-contain rounded-[20px] bg-white p-1.5 text-[14px] text-tx shadow-win animate-[pop-in_.16s_var(--ease-kit)]"
     >
-      {items.length === 0 && <p className="px-3 py-2.5 text-mut">Нет вариантов</p>}
+      {items.length === 0 && <p className="px-3 py-2.5 text-mut">{empty}</p>}
       {items.map((x, i) => (
         <div
           key={x.value}

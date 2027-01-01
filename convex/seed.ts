@@ -248,6 +248,7 @@ export const run = internalMutation({
       details: "Утром и вечером, записывать показания",
     });
 
+    for (const name of ["Продажа товаров", "Страховые и госпрограммы"]) await ctx.db.insert("incomeCategories", { name });
     const exp: Record<string, Id<"expenseCategories">> = {};
     for (const name of ["Аренда", "Коммунальные услуги", "Маркетинг", "Медикаменты", "Оборудование", "Прочее"])
       exp[name] = await ctx.db.insert("expenseCategories", { name });

@@ -170,8 +170,10 @@ export function Segmented<K extends string>({
   onChange,
   label,
   disabled,
+  icons,
 }: {
   options: Record<K, string>;
+  icons?: Record<K, LucideIcon>;
   value: K;
   onChange: (k: K) => void;
   label: string;
@@ -179,21 +181,25 @@ export function Segmented<K extends string>({
 }) {
   return (
     <div role="group" aria-label={label} className="no-bar flex max-w-full gap-1.5 overflow-x-auto">
-      {(Object.keys(options) as K[]).map((k) => (
-        <button
-          key={k}
-          type="button"
-          aria-pressed={k === value}
-          disabled={disabled?.(k)}
-          onClick={() => onChange(k)}
-          className={cx(
-            "h-11 flex-1 rounded-full px-2 text-[13px] whitespace-nowrap transition focus-visible:-outline-offset-2 md:px-3.5",
-            k === value ? "bg-navy text-white" : "bg-soft text-tx2 enabled:hover:bg-navy-l disabled:text-mut-2",
-          )}
-        >
-          {options[k]}
-        </button>
-      ))}
+      {(Object.keys(options) as K[]).map((k) => {
+        const Icon: LucideIcon | undefined = icons?.[k];
+        return (
+          <button
+            key={k}
+            type="button"
+            aria-pressed={k === value}
+            disabled={disabled?.(k)}
+            onClick={() => onChange(k)}
+            className={cx(
+              "flex h-11 flex-1 items-center justify-center gap-1.5 rounded-full px-2 text-[13px] whitespace-nowrap transition focus-visible:-outline-offset-2 md:px-3.5",
+              k === value ? "bg-navy text-white" : "bg-soft text-tx2 enabled:hover:bg-navy-l disabled:text-mut-2",
+            )}
+          >
+            {Icon && <Icon size={16} strokeWidth={1.7} className="flex-none max-[359px]:hidden" />}
+            {options[k]}
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -347,7 +353,7 @@ export function Table({
   hug?: keyof typeof HUG;
 }) {
   const table = (
-    <div className={cx("-mx-2 overflow-x-auto px-2", hug && HUG[hug], tight && "@max-[700px]:[&_:is(td,th)]:px-2")}>
+    <div className={cx("-mx-2 overflow-x-auto px-2", hug && HUG[hug], tight && "@max-[700px]:[&_:is(td,th):not(.p-0)]:px-2")}>
       <table className="w-full border-separate border-spacing-y-2" style={{ minWidth: min }}>
         <thead>
           <tr>

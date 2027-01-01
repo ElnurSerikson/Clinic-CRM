@@ -37,6 +37,14 @@ export function addDays(date: string, n: number) {
   return d.toISOString().slice(0, 10);
 }
 
+/** То же число следующего месяца. Последний день месяца переходит в последний день. */
+export function nextMonth(date: string) {
+  const [y, m, d] = date.split("-").map(Number);
+  const days = (month: number) => new Date(Date.UTC(y, month, 0)).getUTCDate();
+  const last = days(m + 1);
+  return new Date(Date.UTC(y, m, d === days(m) ? last : Math.min(d, last))).toISOString().slice(0, 10);
+}
+
 export function isDate(s: string) {
   return (
     /^\d{4}-\d{2}-\d{2}$/.test(s) &&
@@ -99,4 +107,13 @@ export function freeWindows(work: Interval[], busy: Interval[], from = 0): Inter
 
 export function minutes(intervals: Interval[]) {
   return intervals.reduce((s, i) => s + i.end - i.start, 0);
+}
+
+/**
+ * Момент операции, внесённой вручную: нужен для порядка в общей ленте, на экране только дата.
+ * Время известно, если её внесли в тот же день.
+ */
+export function momentOf(r: { date: string; _creationTime: number }) {
+  const start = dayStartTs(r.date);
+  return r._creationTime >= start && r._creationTime < dayStartTs(addDays(r.date, 1)) ? r._creationTime : start;
 }

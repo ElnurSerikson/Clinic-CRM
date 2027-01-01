@@ -244,13 +244,143 @@ describe("деньги", () => {
       "больше остатка",
     );
   });
+  const gain = (extra: object = {}) => ({ date: today, title: "", amount: 12000, method: "transfer" as const, patientId, ...extra });
+  test("доход на пациента без записи и без долга", async () => {
+    await t.mutation(api.finance.saveIncome, gain({ serviceId }));
+    expect(await stats()).toMatchObject({ paid: 12000, debt: 0, visits: 0 });
+    const [row] = await t.query(api.finance.income, { from: today, to: today });
+    expect(row).toMatchObject({ kind: "other", category: "Оплата услуг", serviceId, service: expect.any(String), amount: 12000, method: "transfer" });
+    expect(await t.query(api.patients.incomes, { id: patientId })).toMatchObject([{ amount: 12000 }]);
+    await t.mutation(api.finance.setArchived, { ids: [row._id], archived: true });
+    expect((await stats()).paid).toBe(0);
+    await t.mutation(api.finance.setArchived, { ids: [row._id], archived: false });
+    const made = await t.mutation(api.finance.repeat, { ids: [row._id as Id<"incomes">] });
+    expect((await stats()).paid).toBe(24000);
+    expect(await t.run((ctx) => ctx.db.get(made[0]))).toMatchObject({ serviceId, patientId });
+    await t.mutation(api.finance.undoRepeat, { ids: made });
+    expect((await stats()).paid).toBe(12000);
+    await expect(t.mutation(api.finance.saveIncome, gain({ patientId: undefined }))).rejects.toThrow("Выберите пациента");
+  });
+  test("аванс засчитывается за визит, лишнее остаётся на пациенте", async () => {
+    await t.mutation(api.finance.saveIncome, gain({ amount: 25000 }));
+    const [row] = await t.query(api.patients.incomes, { id: patientId });
+    const id = await t.mutation(api.appointments.create, booking());
+    const visit = { id, staffId };
+    const link = gain({ amount: 25000, id: row._id as Id<"incomes">, visit });
+    await expect(t.mutation(api.finance.saveIncome, link)).rejects.toThrow("пришёл");
+    await t.mutation(api.appointments.update, { id, ...booking(), ...visited });
+    expect(await stats()).toMatchObject({ paid: 25000, debt: 20000 });
+    await t.mutation(api.finance.saveIncome, link);
+    expect(await stats()).toMatchObject({ paid: 25000, debt: 0 });
+    expect(await t.query(api.patients.incomes, { id: patientId })).toMatchObject([{ _id: row._id, amount: 5000 }]);
+    await expect(t.mutation(api.finance.saveIncome, gain({ visit }))).rejects.toThrow("уже оплачен");
+  });
+  test("оплату визита можно внести прошлым числом, будущим нельзя", async () => {
+    const id = await t.mutation(api.appointments.create, booking());
+    await t.mutation(api.appointments.update, { id, ...booking(), ...visited });
+    const visit = { id, staffId };
+    await expect(t.mutation(api.finance.saveIncome, gain({ visit, date: addDays(today, 1) }))).rejects.toThrow("не наступила");
+    const day = addDays(today, -1);
+    await t.mutation(api.finance.saveIncome, gain({ visit, date: day }));
+    expect(await t.query(api.finance.income, { from: today, to: today })).toHaveLength(0);
+    expect(await t.query(api.finance.income, { from: day, to: day })).toMatchObject([{ kind: "payment", amount: 12000 }]);
+  });
+  const day1 = { from: addDays(today, -5), to: today };
+  const list = () => t.query(api.finance.income, day1);
+  const came = async (extra: object = {}) => {
+    const id = await t.mutation(api.appointments.create, booking(extra));
+    await t.mutation(api.appointments.update, { id, ...booking(extra), ...visited });
+    return id;
+  };
+  test("оплату визита правят: сумма, дата, способ; долг пересчитывается", async () => {
+    const id = await came();
+    const visit = { id, staffId };
+    const made = await t.mutation(api.finance.saveIncome, gain({ visit, method: "cash" }));
+    expect(made.amount).toBe(12000);
+    const before = (await list())[0].at;
+    expect(await t.mutation(api.finance.saveIncome, gain({ id: made.id, visit, amount: 20000, method: "qr" }))).toEqual({ id: made.id, amount: 20000 });
+    // День тот же — время оплаты не сбилось.
+    expect(await list()).toMatchObject([{ amount: 20000, method: "qr", at: before }]);
+    expect(await stats()).toMatchObject({ paid: 20000, debt: 0 });
+    await expect(t.mutation(api.finance.saveIncome, gain({ id: made.id, visit, amount: 20001 }))).rejects.toThrow("больше остатка");
+    await expect(t.mutation(api.finance.saveIncome, gain({ id: made.id, visit, date: addDays(today, 1) }))).rejects.toThrow("не наступила");
+    await t.mutation(api.finance.saveIncome, gain({ id: made.id, visit, amount: 5000, date: addDays(today, -2) }));
+    expect(await list()).toMatchObject([{ amount: 5000, date: addDays(today, -2) }]);
+    expect(await stats()).toMatchObject({ paid: 5000, debt: 15000 });
+  });
+  test("оплату отвязывают от визита и возвращают обратно, деньги не теряются", async () => {
+    const visit = { id: await came(), staffId };
+    const pay = await t.mutation(api.finance.saveIncome, gain({ visit }));
+    const free = await t.mutation(api.finance.saveIncome, gain({ id: pay.id, serviceId }));
+    expect(free.id).not.toBe(pay.id);
+    expect(await list()).toMatchObject([{ kind: "other", amount: 12000, serviceId }]);
+    expect(await stats()).toMatchObject({ paid: 12000, debt: 20000 });
+    await t.mutation(api.finance.saveIncome, gain({ id: free.id, visit }));
+    expect(await list()).toMatchObject([{ kind: "payment", amount: 12000 }]);
+    expect(await stats()).toMatchObject({ paid: 12000, debt: 8000 });
+  });
+  test("оплату визита переносят на другого пациента", async () => {
+    const visit = { id: await came(), staffId };
+    const pay = await t.mutation(api.finance.saveIncome, gain({ visit }));
+    const other = await t.run(async (ctx) => {
+      const { _id, _creationTime, ...p } = (await ctx.db.get(patientId))!;
+      return ctx.db.insert("patients", { ...p, stats: { visits: 0, rendered: 0, paid: 0, debt: 0, doctorIds: [] } });
+    });
+    await expect(t.mutation(api.finance.saveIncome, gain({ id: pay.id, patientId: other, visit }))).rejects.toThrow("другого пациента");
+    await t.mutation(api.finance.saveIncome, gain({ id: pay.id, patientId: other, serviceId }));
+    expect(await stats()).toMatchObject({ paid: 0, debt: 20000 });
+    expect((await t.run((ctx) => ctx.db.get(other)))!.stats).toMatchObject({ paid: 12000, debt: 0 });
+  });
+  test("свой визит виден при правке оплаты, даже когда оплачен полностью", async () => {
+    const visit = { id: await came(), staffId };
+    const pay = await t.mutation(api.finance.saveIncome, gain({ visit, amount: 20000 }));
+    expect(await t.query(api.finance.unpaidVisits, { patientId })).toEqual([]);
+    expect(await t.query(api.finance.unpaidVisits, { patientId, paymentId: pay.id as Id<"payments"> })).toMatchObject([{ own: true, left: 20000 }]);
+  });
+  test("возврат аванса: частями, правка, отмена, вместе с доходом в архив", async () => {
+    const made = await t.mutation(api.finance.saveIncome, gain({ serviceId }));
+    const back = { sourceId: made.id, staffId, reason: "Передумал" };
+    await expect(t.mutation(api.finance.refund, { ...back, amount: 12001 })).rejects.toThrow("больше остатка");
+    await expect(t.mutation(api.finance.refund, { ...back, amount: 1, date: addDays(today, -1) })).rejects.toThrow("раньше оплаты");
+    await t.mutation(api.finance.refund, { ...back, amount: 4000, method: "cash" });
+    expect((await stats()).paid).toBe(8000);
+    const row = (await list()).find((r) => r.kind === "refund")!;
+    expect(row).toMatchObject({ amount: -4000, method: "cash", refunded: 4000, paymentAmount: 12000 });
+    expect((await t.query(api.patients.incomes, { id: patientId })).map((r) => r.kind).sort()).toEqual(["income", "refund"]);
+    const id = row._id as Id<"refunds">;
+    await t.mutation(api.finance.refund, { ...back, id, amount: 12000 });
+    expect((await stats()).paid).toBe(0);
+    await t.mutation(api.finance.refund, { ...back, id, amount: 5000 });
+    await expect(t.mutation(api.finance.saveIncome, gain({ id: made.id, amount: 4999 }))).rejects.toThrow("меньше уже возвращённой");
+    await t.mutation(api.finance.setArchived, { ids: [made.id], archived: true });
+    expect((await stats()).paid).toBe(0);
+    expect((await list()).every((r) => r.archived)).toBe(true);
+    await t.mutation(api.finance.setArchived, { ids: [made.id], archived: false });
+    // За визит идёт только то, что не вернули.
+    const visit = { id: await came(), staffId };
+    expect(await t.mutation(api.finance.saveIncome, gain({ id: made.id, serviceId, visit }))).toMatchObject({ amount: 7000 });
+    expect(await stats()).toMatchObject({ paid: 7000, debt: 13000 });
+    const old = await t.mutation(api.finance.cancelRefund, { id });
+    expect((await stats()).paid).toBe(12000);
+    await t.mutation(api.finance.refund, old);
+    expect((await stats()).paid).toBe(7000);
+  });
+  test("оплату с возвратом от визита не отвязать", async () => {
+    const visit = { id: await came(), staffId };
+    const pay = await t.mutation(api.finance.saveIncome, gain({ visit }));
+    await t.mutation(api.finance.refund, { sourceId: pay.id, staffId, reason: "Ошибка", amount: 2000 });
+    await expect(t.mutation(api.finance.saveIncome, gain({ id: pay.id }))).rejects.toThrow("есть возврат");
+    await expect(t.mutation(api.finance.saveIncome, gain({ id: pay.id, visit, amount: 1000 }))).rejects.toThrow("меньше уже возвращённой");
+    expect(await stats()).toMatchObject({ paid: 10000, debt: 10000 });
+  });
   test("возврат ограничен платежом, платёж сохраняется", async () => {
     const id = await t.mutation(api.appointments.create, booking());
     await t.mutation(api.appointments.update, { id, ...booking(), ...visited });
     await t.mutation(api.appointments.pay, { id, amount: 20000, method: "card", staffId });
     const range = { from: today, to: today };
     const [p] = await t.query(api.finance.income, range);
-    const back = { paymentId: p.paymentId, reason: "Ошибка", staffId };
+    if (p.kind === "other") throw new Error("ожидали оплату визита");
+    const back = { sourceId: p.sourceId, reason: "Ошибка", staffId };
     await t.mutation(api.finance.refund, { ...back, amount: 5000 });
     await expect(t.mutation(api.finance.refund, { ...back, amount: 15001 })).rejects.toThrow(
       "больше остатка",
@@ -365,6 +495,79 @@ describe("справочники", () => {
     await expect(t.mutation(api.appointments.create, booking({ start: 660 }))).rejects.toThrow("в архиве");
     expect(await t.mutation(api.services.setArchived, { ids: [serviceId], archived: false })).toEqual([serviceId]);
     await t.mutation(api.appointments.create, booking({ start: 660 }));
+  });
+  test("расходы и зарплаты повторяются сегодняшним числом, архив обратим", async () => {
+    await t.mutation(api.finance.saveCategory, { name: "Аренда" });
+    const [{ _id: categoryId }] = await t.query(api.finance.categories);
+    const period = { from: "2020-01-01", to: today };
+    await t.mutation(api.finance.saveExpense, { date: "2026-01-31", categoryId, title: "Кабинет", amount: 50000, method: "card", comment: "счёт 1" });
+    await t.mutation(api.finance.saveSalary, { date: "2026-02-01", staffId, type: "bonus", periodFrom: "2026-01-01", periodTo: "2026-01-31", amount: 300000, method: "transfer" });
+    const [e] = await t.query(api.finance.expenses, period);
+    const [p] = await t.query(api.finance.salaries, period);
+    await t.mutation(api.finance.setArchived, { ids: [e._id], archived: true });
+    const made = await t.mutation(api.finance.repeat, { ids: [e._id, p._id, e._id] });
+    expect(made).toHaveLength(2);
+    expect(await t.query(api.finance.expenses, period)).toMatchObject([
+      { date: today, title: "Кабинет", amount: 50000, comment: "счёт 1", archived: false },
+      { _id: e._id, date: "2026-01-31", archived: true },
+    ]);
+    expect((await t.query(api.finance.salaries, period))[0]).toMatchObject({ date: today, periodFrom: "2026-02-01", periodTo: "2026-02-28", amount: 300000 });
+    await t.mutation(api.finance.undoRepeat, { ids: made });
+    expect(await t.query(api.finance.expenses, period)).toHaveLength(1);
+    expect(await t.mutation(api.finance.setArchived, { ids: [e._id, p._id], archived: false })).toEqual([e._id]);
+  });
+  test("прочий доход вносится, правится и повторяется, категория переносится", async () => {
+    for (const name of ["Продажа товаров", "Страховые и госпрограммы"]) await t.mutation(api.finance.saveIncomeCategory, { name });
+    const [goods, insurance] = await t.query(api.finance.incomeCategories);
+    const range = { from: "2026-01-01", to: today };
+    const sale = { date: "2026-02-03", categoryId: goods._id, title: " Корсет ", amount: 15000, method: "transfer" as const };
+    await t.mutation(api.finance.saveIncome, sale);
+    await expect(t.mutation(api.finance.saveIncome, { ...sale, title: " " })).rejects.toThrow("наименование дохода");
+    const [row] = await t.query(api.finance.income, range);
+    if (row.kind !== "other") throw new Error("ожидали прочий доход");
+    expect(row).toMatchObject({ title: "Корсет", category: "Продажа товаров", date: "2026-02-03", amount: 15000, archived: false });
+    await t.mutation(api.finance.saveIncome, { ...sale, id: row._id, amount: 16000 });
+    const made = await t.mutation(api.finance.repeat, { ids: [row._id] });
+    expect(await t.query(api.finance.income, range)).toMatchObject([
+      { date: today, title: "Корсет", amount: 16000, category: "Продажа товаров" },
+      { _id: row._id, amount: 16000 },
+    ]);
+    await t.mutation(api.finance.undoRepeat, { ids: made });
+    expect(await t.mutation(api.finance.removeIncomeCategory, { id: goods._id })).toEqual({ used: 1 });
+    await t.mutation(api.finance.removeIncomeCategory, { id: goods._id, moveTo: insurance._id });
+    expect(await t.query(api.finance.income, range)).toMatchObject([{ category: "Страховые и госпрограммы" }]);
+    expect(await t.mutation(api.finance.setArchived, { ids: [row._id], archived: true })).toEqual([row._id]);
+  });
+  test("неоплаченные визиты: только где пациент пришёл и остался остаток", async () => {
+    const unpaid = () => t.query(api.finance.unpaidVisits, { patientId });
+    const id = await t.mutation(api.appointments.create, booking());
+    expect(await unpaid()).toEqual([]);
+    await t.run((ctx) => ctx.db.patch(id, { date: addDays(today, -200), status: "visited" }));
+    expect(await unpaid()).toMatchObject([{ _id: id, left: 20000 }]);
+    await t.mutation(api.appointments.pay, { id, amount: 5000, method: "cash", staffId });
+    expect((await unpaid())[0].left).toBe(15000);
+    await t.mutation(api.appointments.pay, { id, amount: 15000, method: "cash", staffId });
+    expect(await unpaid()).toEqual([]);
+  });
+  test("поиск для оплаты смотрит всю базу вместе с архивом", async () => {
+    const all = await t.query(api.patients.find, { text: "" });
+    expect(all).toHaveLength(await t.run(async (ctx) => (await ctx.db.query("patients").collect()).length));
+    await t.mutation(api.patients.setArchived, { ids: [patientId], archived: true });
+    const { name, phone } = all.find((p) => p._id === patientId)!;
+    for (const text of [name.split(" ").reverse().join(" ").toUpperCase(), phone!])
+      expect((await t.query(api.patients.find, { text })).map((p) => p._id)).toContain(patientId);
+    expect(await t.query(api.patients.find, { text: "нет такого" })).toEqual([]);
+  });
+  test("оплата в архиве не меняет деньги пациента", async () => {
+    const id = await t.mutation(api.appointments.create, booking());
+    await t.run((ctx) => ctx.db.insert("payments", { appointmentId: id, patientId, doctorId, serviceId, amount: 20000, method: "card", staffId, paidAt: Date.now() }));
+    const range = { from: today, to: today };
+    const [pay] = await t.query(api.finance.income, range);
+    const before = await t.query(api.appointments.get, { id });
+    expect(await t.mutation(api.finance.setArchived, { ids: [pay._id], archived: true })).toEqual([pay._id]);
+    expect((await t.query(api.finance.income, range))[0]).toMatchObject({ archived: true, amount: 20000 });
+    expect(await t.query(api.appointments.get, { id })).toEqual(before);
+    expect((await t.query(api.doctors.analytics, { id: doctorId, today })).revenue).toBe(20000);
   });
   test("категория с услугами удаляется только с переназначением", async () => {
     await t.mutation(api.services.saveCategory, { name: "Диагностика" });

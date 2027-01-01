@@ -34,6 +34,8 @@ const TABS = {
 };
 type Tab = keyof typeof TABS;
 type Visit = FunctionReturnType<typeof api.patients.visits>[number];
+/** Доход пациента без привязки к визиту. */
+type Money = FunctionReturnType<typeof api.patients.incomes>[number];
 
 const HEAD = { title: "Пациенты", back: "/patients" };
 
@@ -41,6 +43,7 @@ export function PatientPage() {
   const { id = "" } = useParams();
   const p = useQuery(api.patients.get, { id });
   const visits = useQuery(api.patients.visits, p ? { id: p._id } : "skip");
+  const incomes = useQuery(api.patients.incomes, p ? { id: p._id } : "skip");
   const { date: today } = useNow();
   const [params, setParams] = useSearchParams();
   const raw = params.get("tab") ?? "";
@@ -83,14 +86,14 @@ export function PatientPage() {
       >
         {tab === "card" ? (
           <MedCard key={`med-${p._id}`} p={p} today={today} />
-        ) : !visits ? (
+        ) : !visits || !incomes ? (
           <Loading />
         ) : tab === "visits" ? (
           <Visits p={p} visits={visits} />
         ) : tab === "finance" ? (
-          <Finance p={p} visits={visits} />
+          <Finance p={p} visits={visits} incomes={incomes} />
         ) : (
-          <Analytics p={p} visits={visits} today={today} />
+          <Analytics p={p} visits={visits} incomes={incomes} today={today} />
         )}
       </DetailLayout>
     </>
@@ -405,14 +408,15 @@ function Visits({ p, visits }: { p: Patient; visits: Visit[] }) {
 /* ---------- Финансы ---------- */
 
 /** История платежей. Сверху неоплаченные визиты: долг виден там же, где оплаты, и гасится из своей строки. */
-function Finance({ p, visits }: { p: Patient; visits: Visit[] }) {
+function Finance({ p, visits, incomes }: { p: Patient; visits: Visit[]; incomes: Money[] }) {
   /** Открытая строка: платёж или неоплаченный визит. */
   const [openId, setOpen] = useState<string | null>(null);
   const cards = !useMedia(ROWS);
   const debts = visits.filter((v) => !v.cancelled && v.rendered && v.left > 0);
-  const ops = visits
-    .flatMap((v) => v.operations.map((o) => ({ ...o, visit: v })))
-    .sort((a, b) => b.at - a.at);
+  const ops = [
+    ...visits.flatMap((v) => v.operations.map((o) => ({ ...o, visit: v, what: v.service }))),
+    ...incomes.map((o) => ({ ...o, visit: undefined, what: o.service || o.title || o.category })),
+  ].sort((a, b) => b.at - a.at);
   // Долг погашен полностью — визита здесь уже нет, и дровер закрывается сам.
   const due = debts.find((v) => v._id === openId);
   const op = ops.find((o) => o._id === openId);
@@ -428,13 +432,13 @@ function Finance({ p, visits }: { p: Patient; visits: Visit[] }) {
         action={
           <ExportBtn
             name={`${fullName(p)}, история платежей`}
-            head={["Дата", "Операция", "Способ", "Сумма, ₸", "Долг, ₸", "Услуга", "Врач", "Сотрудник", "Комментарий"]}
+            head={["Дата", "Операция", "Способ", "Сумма, ₸", "Долг, ₸", "За что", "Врач", "Сотрудник", "Комментарий"]}
             rows={[
               ...debts.map((v) => [stamp(v.date, v.start), "Долг", "", undefined, v.left, v.service, v.doctor]),
               ...ops.map((o) => {
                 const at = clinicNow(o.at);
                 const back = o.kind === "refund";
-                return [stamp(at.date, at.minute), back ? "Возврат" : "Оплата", METHOD[o.method], back ? -o.amount : o.amount, undefined, o.visit.service, o.visit.doctor, o.staff, o.comment];
+                return [stamp(at.date, at.minute), back ? "Возврат" : "Оплата", METHOD[o.method], back ? -o.amount : o.amount, undefined, o.what, o.visit?.doctor, "staff" in o ? o.staff : undefined, o.comment];
               }),
             ]}
           />
@@ -457,7 +461,7 @@ function Finance({ p, visits }: { p: Patient; visits: Visit[] }) {
             {ops.map((o) => (
               <Line
                 key={o._id}
-                title={o.visit.service}
+                title={o.what}
                 note={dateTime(o.at).split(", ")[0]}
                 tag={<Tag tone="ok">{METHOD[o.method]}</Tag>}
                 // «Возврат» словом рядом с датой и способом не помещается, хватает красной суммы с минусом.
@@ -467,7 +471,7 @@ function Finance({ p, visits }: { p: Patient; visits: Visit[] }) {
             ))}
           </ul>
         ) : (
-          <Table head={["Дата", "Способ", "Сумма", "Услуга"]} min={0} tight>
+          <Table head={["Дата", "Способ", "Сумма", "За что"]} min={0} tight>
             {debts.map((v) => (
               <Row key={v._id} onClick={() => setOpen(v._id)}>
                 <Cell className={cx(LINE, "num")}>{visitAt(v)}</Cell>
@@ -493,7 +497,7 @@ function Finance({ p, visits }: { p: Patient; visits: Visit[] }) {
                 </Cell>
                 <Cell className={cx(LINE, "num")}>{sum(o)}</Cell>
                 <Cell className={FILL}>
-                  <span className="line-clamp-2">{o.visit.service}</span>
+                  <span className="line-clamp-2">{o.what}</span>
                 </Cell>
               </Row>
             ))}
@@ -512,7 +516,7 @@ function Finance({ p, visits }: { p: Patient; visits: Visit[] }) {
                 <Fact label={op.kind === "refund" ? "Дата возврата" : "Дата оплаты"}>{dateTime(op.at)}</Fact>
                 <Fact label="Сумма">{op.kind === "refund" ? <span className="text-red-h">{money(-op.amount)}</span> : money(op.amount)}</Fact>
                 <Fact label="Способ">{METHOD[op.method]}</Fact>
-                <Fact label="Сотрудник">{op.staff}</Fact>
+                {"staff" in op && <Fact label="Сотрудник">{op.staff}</Fact>}
                 {op.comment && <Fact label={op.kind === "refund" ? "Причина" : "Комментарий"}>{op.comment}</Fact>}
               </>
             ) : (
@@ -527,23 +531,36 @@ function Finance({ p, visits }: { p: Patient; visits: Visit[] }) {
           {due && <PayForm key={due.left} id={due._id} left={due.left} />}
         </Drawer>
       )}
+      {op && !op.visit && (
+        <Drawer title={op.kind === "refund" ? "Возврат" : "Доход"} onClose={() => setOpen(null)}>
+          <Facts>
+            <Fact label="Категория">{op.category}</Fact>
+            {op.service && <Fact label="Услуга">{op.service}</Fact>}
+            {op.title && <Fact label="Наименование">{op.title}</Fact>}
+            <Fact label="Дата">{dateTime(op.at)}</Fact>
+            <Fact label="Сумма">{op.kind === "refund" ? <span className="text-red-h">{money(-op.amount)}</span> : money(op.amount)}</Fact>
+            <Fact label="Способ">{METHOD[op.method]}</Fact>
+            {op.comment && <Fact label={op.kind === "refund" ? "Причина" : "Комментарий"}>{op.comment}</Fact>}
+          </Facts>
+        </Drawer>
+      )}
     </>
   );
 }
 
 /* ---------- Аналитика ---------- */
 
-function Analytics({ p, visits, today }: { p: Patient; visits: Visit[]; today: string }) {
+function Analytics({ p, visits, incomes, today }: { p: Patient; visits: Visit[]; incomes: Money[]; today: string }) {
   const { stats } = p;
   const [openName, setOpen] = useState<string | null>(null);
   const done = visits.filter((v) => !v.cancelled && v.status === "visited");
-  const paidVisits = visits.filter((v) => v.paid > 0).length;
+  const paidVisits = visits.filter((v) => v.paid > 0);
   const months = Array.from({ length: 6 }, (_, i) => {
     const d = new Date(today.slice(0, 7) + "-01T00:00:00Z");
     d.setUTCMonth(d.getUTCMonth() - 5 + i);
     return d.toISOString().slice(0, 7);
   });
-  const ops = visits.flatMap((v) => v.operations);
+  const ops = [...visits.flatMap((v) => v.operations), ...incomes];
   /** Сумма — согласованная стоимость оказанных услуг, как в «Финансах», а не поступившие оплаты. */
   const byService = new Map<string, { name: string; count: number; sum: number; last: string }>();
   const rendered = visits.filter((v) => !v.cancelled && v.rendered);
@@ -567,7 +584,7 @@ function Analytics({ p, visits, today }: { p: Patient; visits: Visit[]; today: s
       {/* Двумя рядами на всю ширину. Похожие показатели стоят там же, где у врача: поступившие деньги, средний чек, визиты. */}
       <div className="grid gap-4 @min-[360px]:grid-cols-2 @min-[360px]:@max-[540px]:*:first:col-span-2 @min-[540px]:grid-cols-3">
         <Kpi label="Оплачено">{money(stats.paid)}</Kpi>
-        <Kpi label="Средний чек">{money(paidVisits ? Math.round(stats.paid / paidVisits) : 0)}</Kpi>
+        <Kpi label="Средний чек">{money(paidVisits.length ? Math.round(paidVisits.reduce((s, v) => s + v.paid, 0) / paidVisits.length) : 0)}</Kpi>
         <Kpi label="Задолженность" bad={stats.debt > 0}>
           {money(stats.debt)}
         </Kpi>

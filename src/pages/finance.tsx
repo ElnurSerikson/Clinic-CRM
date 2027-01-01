@@ -1,599 +1,542 @@
 import { useMutation, useQuery } from "convex/react";
-import type { FunctionReturnType } from "convex/server";
-import { FolderOpen, HandCoins, Plus, ReceiptText, Wallet } from "lucide-react";
-import { useState, type ReactNode } from "react";
-import { Link, useSearchParams } from "react-router";
+import { Archive, ArchiveRestore, FolderOpen, Pencil, Plus, Repeat } from "lucide-react";
+import { useState, type ComponentProps, type ReactNode } from "react";
+import { useSearchParams } from "react-router";
 import { api } from "../../convex/_generated/api";
-import type { Id } from "../../convex/_generated/dataModel";
-import { addDays, isDate } from "../../convex/lib/schedule";
-import { dateShort, dateTime, METHOD, money, OUT_METHOD } from "../lib/format";
-import { useAutosave } from "../lib/autosave";
-import { useAction, useLast, useNow, useStaff } from "../lib/hooks";
+import { addDays } from "../../convex/lib/schedule";
+import { plain } from "../../convex/lib/text";
+import { dateShort, METHOD, money, plural, SALARY } from "../lib/format";
+import { useAction, useLast, useMedia, useNow } from "../lib/hooks";
 import { DateInput } from "../ui/date-picker";
-import { Drawer } from "../ui/overlay";
-import { Filters, PageHead, SearchBox } from "../ui/toolbar";
+import { BulkBar, Check44, Pagination, RowActions, usePageSize, useSelection, type RowAction } from "../ui/list-tools";
+import { Chips, Filters, PageHead, SearchBox, Sort, sortBy, type SortOption } from "../ui/toolbar";
 import { Options, Select } from "../ui/select";
-import { Area, Btn, Card, Cell, Empty, Fact, Facts, Field, Group, Input, Loading, MoneyInput, Row, Table, Tabs, HUG_TEXT, cx } from "../ui/ui";
+import { toast } from "../ui/toast";
+import { Btn, Card, Cell, Empty, Field, Loading, Row, Table, Segmented, Tag, cx } from "../ui/ui";
 import { CategoriesDrawer } from "./categories";
+import {
+  EditRefund,
+  EditTransaction,
+  NewTransaction,
+  SERVICES,
+  type Expense,
+  type ExpenseCategory,
+  type Income,
+  type IncomeCategory,
+  type Kind,
+  type OtherIncome,
+  type Salary,
+} from "./finance-forms";
 
-const TABS = {
-  income: { label: "Доходы", icon: Wallet },
-  expenses: { label: "Расходы", icon: ReceiptText },
-  salaries: { label: "Зарплаты", icon: HandCoins },
-};
-type Tab = keyof typeof TABS;
-type Range = { from: string; to: string };
-type Income = FunctionReturnType<typeof api.finance.income>[number];
-type Expense = FunctionReturnType<typeof api.finance.expenses>[number];
-type Salary = FunctionReturnType<typeof api.finance.salaries>[number];
-type OutMethod = keyof typeof OUT_METHOD;
+type Chip = "all" | Kind;
+const CHIPS: Record<Chip, string> = { all: "Все", income: "Доходы", expenses: "Расходы", salaries: "Зарплаты" };
+
+const PERIODS = { month: "Последний месяц", today: "Сегодня", week: "Последние 7 дней", quarter: "Последние 3 месяца", year: "Последний год", own: "Свои даты" };
+const NONE = { period: "month" as keyof typeof PERIODS, from: "", to: "", method: "", operation: "", category: "", type: "", archive: "" };
+type Filter = typeof NONE;
+/** Поля, которые есть не во всех списках: при переходе к другому списку сбрасываются. */
+const OWN = { operation: "", category: "", type: "" };
+
+/** Та же дата n месяцев назад: 31 марта минус месяц — последний день февраля. */
+function monthsBack(date: string, n: number) {
+  const [y, m, d] = date.split("-").map(Number);
+  const last = new Date(Date.UTC(y, m - n, 0)).getUTCDate();
+  return new Date(Date.UTC(y, m - 1 - n, Math.min(d, last))).toISOString().slice(0, 10);
+}
+function rangeOf({ period, from, to }: Filter, today: string) {
+  const back = (n: number) => ({ from: addDays(monthsBack(today, n), 1), to: today });
+  if (period === "today") return { from: today, to: today };
+  if (period === "week") return { from: addDays(today, -6), to: today };
+  if (period === "quarter") return back(3);
+  if (period === "year") return back(12);
+  if (period === "month") return back(1);
+  // Одну из своих дат можно не указывать, порядок дат не важен.
+  const [a, b] = [from || "2000-01-01", to || today];
+  return a <= b ? { from: a, to: b } : { from: b, to: a };
+}
+
+type Operation = Income | Expense | Salary;
+/** Чем операция называется в списке: у оплаты визита это пациент. */
+const nameOf = (r: Operation) => ("patient" in r && r.patient ? r.patient : "sourceId" in r ? r.service : "title" in r ? r.title : "staff" in r ? r.staff : "—");
+const SORT = {
+  fresh: { label: "Сначала новые", by: (r) => r.at, desc: true },
+  old: { label: "Сначала старые", by: (r) => r.at },
+  big: { label: "Сначала больше сумма", by: (r) => Math.abs(r.amount), desc: true },
+  small: { label: "Сначала меньше сумма", by: (r) => Math.abs(r.amount) },
+  name: { label: "По алфавиту, от А до Я", by: (r) => nameOf(r) },
+} satisfies Record<string, SortOption<Operation>>;
+const SORT0: keyof typeof SORT = "fresh";
 
 export function FinancePage() {
   const { date: today } = useNow();
   const [params, setParams] = useSearchParams();
   const raw = params.get("tab") ?? "";
-  const tab: Tab = raw in TABS ? (raw as Tab) : "income";
-  const [range, setRange] = useState<Range>({ from: today.slice(0, 8) + "01", to: today });
+  const kind: Chip = raw in CHIPS ? (raw as Chip) : "all";
+  const [q, setQ] = useState("");
+  const [f, setF] = useState<Filter>(NONE);
+  const [sort, setSort] = useState<keyof typeof SORT>(SORT0);
   const [action, setAction] = useState<"add" | "categories" | null>(null);
-  const change = (p: Partial<Range>) => {
-    const next = { ...range, ...p };
-    if (isDate(next.from) && isDate(next.to) && next.from <= next.to) setRange(next);
+  const [row, setRow] = useState<Operation | null>(null);
+  const close = () => setAction(null);
+
+  const range = rangeOf(f, today);
+  const count = [f.period !== NONE.period, f.method, f.operation, f.category, f.type, f.archive].filter(Boolean).length;
+  const income = useLast(useQuery(api.finance.income, range));
+  const expenses = useLast(useQuery(api.finance.expenses, range));
+  const salaries = useLast(useQuery(api.finance.salaries, range));
+  const categories = useQuery(api.finance.categories);
+  const incomeCategories = useQuery(api.finance.incomeCategories);
+
+  const words = plain(q).split(/\s+/);
+  /** Поиск и фильтры, общие для всех списков. */
+  const pick = <R extends Operation>(rows: R[] | undefined, text: (r: R) => (string | undefined)[]) =>
+    (rows ?? []).filter((r) => {
+      const t = plain(text(r).join(" "));
+      return r.archived === !!f.archive && words.every((w) => t.includes(w)) && (!f.method || r.method === f.method);
+    });
+  const base = {
+    income: pick(income, (r) => (r.kind === "other" ? [r.patient, r.service, r.title, r.category, r.comment] : [r.patient, r.doctor, r.service])),
+    expenses: pick(expenses, (r) => [r.title, r.category, r.comment]),
+    salaries: pick(salaries, (r) => [r.staff, r.role]),
   };
-  const props = { range, today, action, onAction: setAction, dates: <Dates range={range} today={today} onChange={change} /> };
+  /** Свои фильтры есть только у списка на экране: у соседних число на чипсе — то, что откроется по нажатию. */
+  const found: Record<Chip, Operation[]> = {
+    all: [...base.income, ...base.expenses, ...base.salaries],
+    income: base.income.filter(
+      (r) =>
+        (!f.operation || (f.operation === "refund") === (r.kind === "refund")) &&
+        (!f.category || kind !== "income" || (r.categoryId || SERVICES) === f.category),
+    ),
+    expenses: base.expenses.filter((r) => !f.category || kind !== "expenses" || r.categoryId === f.category),
+    salaries: base.salaries.filter((r) => !f.type || r.type === f.type),
+  };
+  const loaded = income && expenses && salaries;
+  const rows: Record<Chip, Operation[] | undefined> = { all: loaded && [...income, ...expenses, ...salaries], income, expenses, salaries };
+  const go = (k: Chip) => {
+    setF((x) => ({ ...x, ...OWN }));
+    setParams(k === "all" ? {} : { tab: k }, { replace: true });
+  };
+  const reset = () => {
+    setQ("");
+    setF(NONE);
+  };
   return (
     <>
       <PageHead
         title="Финансы"
         bar={
-          <Tabs
-            tabs={TABS}
-            value={tab}
-            onChange={(t) => {
-              setAction(null);
-              setParams(t === "income" ? {} : { tab: t }, { replace: true });
-            }}
-          />
+          <>
+            <SearchBox
+              value={q}
+              onChange={setQ}
+              placeholder={{ all: "Имя, услуга или наименование", income: "Пациент, услуга или наименование", expenses: "Наименование расхода", salaries: "Сотрудник" }[kind]}
+            />
+            <Filters
+              count={count}
+              value={f}
+              initial={NONE}
+              onApply={setF}
+            >
+              {(f, set) => (
+                <>
+                  <Field label="Период">
+                    <Select
+                      value={f.period}
+                      onChange={(e) => {
+                        const period = e.target.value as Filter["period"];
+                        // Свои даты начинаются с того периода, что был выбран.
+                        set({ period, ...(period === "own" ? rangeOf(f, today) : { from: "", to: "" }) });
+                      }}
+                    >
+                      <Options of={PERIODS} />
+                    </Select>
+                  </Field>
+                  {f.period === "own" && (
+                    <>
+                      <Field label="С даты">
+                        <DateInput value={f.from} onChange={(from) => set({ from })} />
+                      </Field>
+                      <Field label="По дату">
+                        <DateInput value={f.to} onChange={(to) => set({ to })} />
+                      </Field>
+                    </>
+                  )}
+                  {kind === "income" && (
+                    <Field label="Тип">
+                      <Select value={f.operation} onChange={(e) => set({ operation: e.target.value })}>
+                        <option value="">Все</option>
+                        <Options of={{ payment: "Поступления", refund: "Возвраты" }} />
+                      </Select>
+                    </Field>
+                  )}
+                  {(kind === "income" || kind === "expenses") && (
+                    <Field label="Категория">
+                      <Select value={f.category} onChange={(e) => set({ category: e.target.value })}>
+                        <option value="">Все</option>
+                        {kind === "income" && <option value={SERVICES}>Оплата услуг</option>}
+                        {(kind === "income" ? incomeCategories : categories)?.map((c) => (
+                          <option key={c._id} value={c._id}>
+                            {c.name}
+                          </option>
+                        ))}
+                      </Select>
+                    </Field>
+                  )}
+                  {kind === "salaries" && (
+                    <Field label="Тип выплаты">
+                      <Select value={f.type} onChange={(e) => set({ type: e.target.value })}>
+                        <option value="">Все</option>
+                        <Options of={SALARY} />
+                      </Select>
+                    </Field>
+                  )}
+                  <Field label="Способ оплаты">
+                    <Select value={f.method} onChange={(e) => set({ method: e.target.value })}>
+                      <option value="">Все</option>
+                      <Options of={METHOD} />
+                    </Select>
+                  </Field>
+                  <Field label="Архив">
+                    <Select value={f.archive} onChange={(e) => set({ archive: e.target.value })}>
+                      <option value="">Без архива</option>
+                      <Options of={{ yes: "Только архив" }} />
+                    </Select>
+                  </Field>
+                </>
+              )}
+            </Filters>
+            <Sort options={SORT} value={sort} initial={SORT0} onApply={setSort} />
+          </>
         }
       >
-        {tab === "expenses" && (
-          <Btn variant="white" icon={FolderOpen} onClick={() => setAction("categories")}>
-            Категории
-          </Btn>
-        )}
-        {tab !== "income" && (
-          <Btn icon={Plus} onClick={() => setAction("add")}>
-            {tab === "expenses" ? "Добавить расход" : "Добавить выплату"}
-          </Btn>
-        )}
+        <Btn variant="white" icon={FolderOpen} onClick={() => setAction("categories")}>
+          Категории
+        </Btn>
+        <Btn icon={Plus} onClick={() => setAction("add")}>
+          Новая транзакция
+        </Btn>
       </PageHead>
-      {tab === "income" && <IncomeTab {...props} />}
-      {tab === "expenses" && <ExpensesTab {...props} />}
-      {tab === "salaries" && <SalariesTab {...props} />}
+      <Chips
+        options={CHIPS}
+        value={kind}
+        onChange={go}
+        counts={{
+          all: loaded && found.all.length,
+          income: income && found.income.length,
+          expenses: expenses && found.expenses.length,
+          salaries: salaries && found.salaries.length,
+        }}
+      />
+      <Register
+        key={kind}
+        chip={kind}
+        rows={rows[kind]}
+        found={sortBy(found[kind], SORT[sort])}
+        of={[q.trim(), f, sort]}
+        archive={!!f.archive}
+        clean={!q.trim() && !count}
+        onReset={reset}
+        onOpen={setRow}
+      />
+      {row && categories && incomeCategories && (
+        <OperationDrawer
+          key={row._id}
+          // Оплату показываем свежую: после возврата меняется остаток. Правку держим открытой, даже если дата ушла из периода.
+          r={income?.find((x) => x._id === row._id) ?? row}
+          find={(id) => income?.find((x) => x._id === id)}
+          today={today}
+          expenseCategories={categories}
+          incomeCategories={incomeCategories}
+          onClose={() => setRow(null)}
+        />
+      )}
+      {action === "categories" && categories && incomeCategories && (
+        <FinanceCategories initial={kind === "all" || kind === "income" ? "income" : "expenses"} income={incomeCategories} expenses={categories} onClose={close} />
+      )}
+      {action === "add" && categories && incomeCategories && (
+        <NewTransaction
+          initial={kind === "all" ? "income" : kind}
+          period={range}
+          today={today}
+          expenseCategories={categories}
+          incomeCategories={incomeCategories}
+          onClose={close}
+          onAdded={(k) => kind !== "all" && k !== kind && go(k)}
+        />
+      )}
     </>
   );
 }
 
-function Dates({ range, today, onChange }: { range: Range; today: string; onChange: (p: Partial<Range>) => void }) {
-  const quick: [string, Range][] = [
-    ["Сегодня", { from: today, to: today }],
-    ["7 дней", { from: addDays(today, -6), to: today }],
-    ["Месяц", { from: today.slice(0, 8) + "01", to: today }],
-  ];
-  const field = { className: "w-[150px] max-md:w-auto max-md:min-w-[130px] max-md:flex-1", inputClassName: "h-[42px] rounded-full bg-white pl-4" };
-  return (
-    <div className="flex flex-wrap items-center gap-2">
-      <DateInput aria-label="С даты" {...field} value={range.from} max={range.to} onChange={(from) => onChange({ from })} />
-      –
-      <DateInput aria-label="По дату" {...field} value={range.to} min={range.from} onChange={(to) => onChange({ to })} />
-      {quick.map(([label, r]) => (
-        <Btn key={label} className="max-md:flex-1" variant={r.from === range.from && r.to === range.to ? "pri" : "white"} onClick={() => onChange(r)}>
-          {label}
-        </Btn>
-      ))}
-    </div>
+/** Справочники доходов и расходов в одном дровере, открывается на том, чей список на экране. */
+function FinanceCategories({ initial, income, expenses, onClose }: { initial: "income" | "expenses"; income: IncomeCategory[]; expenses: ExpenseCategory[]; onClose: () => void }) {
+  const [of, setOf] = useState(initial);
+  const save = useMutation(api.finance.saveCategory);
+  const remove = useMutation(api.finance.removeCategory);
+  const saveIncome = useMutation(api.finance.saveIncomeCategory);
+  const removeIncome = useMutation(api.finance.removeIncomeCategory);
+  const tabs = <Segmented label="Категории чего" options={{ income: "Доходы", expenses: "Расходы" }} value={of} onChange={setOf} />;
+  return of === "income" ? (
+    <CategoriesDrawer
+      title="Категории"
+      usedBy="доходов"
+      example="Например, аренда кабинета"
+      items={income}
+      onSave={(name, id) => saveIncome({ name, id })}
+      onRemove={(id, moveTo) => removeIncome({ id, moveTo })}
+      onClose={onClose}
+    >
+      {tabs}
+    </CategoriesDrawer>
+  ) : (
+    <CategoriesDrawer
+      title="Категории"
+      usedBy="расходов"
+      example="Например, аренда"
+      items={expenses}
+      onSave={(name, id) => save({ name, id })}
+      onRemove={(id, moveTo) => remove({ id, moveTo })}
+      onClose={onClose}
+    >
+      {tabs}
+    </CategoriesDrawer>
   );
 }
 
-type TabProps = {
-  range: Range;
-  today: string;
-  dates: ReactNode;
-  action: "add" | "categories" | null;
-  onAction: (a: "add" | "categories" | null) => void;
+/* ---------- Колонки ---------- */
+
+/** Второстепенные колонки: видны, когда таблице хватает ширины. */
+const MID = "hidden @min-[800px]:table-cell";
+const LATE = "hidden @min-[1000px]:table-cell";
+/** Где тесно, имя и услуга идут в две строки, не больше: высота строк одинаковая. */
+const TEXT = "line-clamp-2 @min-[1200px]:w-max @min-[1200px]:max-w-[300px] @min-[1200px]:whitespace-normal";
+
+const isPayment = (r: Operation): r is Exclude<Income, OtherIncome> => "kind" in r && r.kind !== "other";
+const isSalary = (r: Operation): r is Salary => "staffId" in r && "periodFrom" in r;
+const isExpense = (r: Operation): r is Expense => !("kind" in r) && "title" in r;
+const isIncome = (r: Operation): r is Income => "kind" in r;
+/** Время оплаты смотрят в дровере: в колонке у всех операций просто дата. */
+const dayOf = (r: Operation) => dateShort(r.date);
+const typeOf = (r: Operation) => (isSalary(r) ? "Зарплата" : isExpense(r) ? "Расход" : r.kind === "refund" ? "Возврат" : "Доход");
+/** За что деньги: услуга, категория или тип выплаты. */
+const reasonOf = (r: Operation) => (isSalary(r) ? SALARY[r.type] : isPayment(r) ? r.service : ("patient" in r && (r.service || (r.patient && r.title))) || r.category);
+
+/** В общей ленте у суммы стоит знак. Возврат красный везде. */
+function Sum({ r, sign }: { r: Operation; sign?: boolean }) {
+  if (isIncome(r)) return <span className={cx(r.kind === "refund" && "text-red-h")}>{sign && r.amount > 0 && "+"}{money(r.amount)}</span>;
+  return <>{money(sign ? -r.amount : r.amount)}</>;
+}
+
+type Column = { head: string; cell: (r: Operation) => ReactNode; className?: string; /** Длинный текст: переносится на вторую строку. */ text?: boolean };
+/** Начало у всех списков одно: дата, способ, сумма. Так же стоит история платежей пациента. */
+const lead = (sign?: boolean): Column[] => [
+  { head: "Дата", cell: dayOf },
+  { head: "Способ", cell: (r) => <Tag tone="ok">{METHOD[r.method]}</Tag>, className: MID },
+  { head: "Сумма", cell: (r) => <Sum r={r} sign={sign} /> },
+];
+const nameColumn = (head: string): Column => ({ head, cell: nameOf, text: true, className: "font-medium" });
+const LISTS: Record<Chip, { columns: Column[]; /** «Расходов» — для пустого списка. */ what: string }> = {
+  all: {
+    what: "Транзакций",
+    columns: [
+      ...lead(true),
+      { head: "Тип", cell: typeOf, className: LATE },
+      nameColumn("От кого / кому"),
+      { head: "За что", cell: reasonOf, text: true },
+    ],
+  },
+  income: {
+    what: "Поступлений",
+    columns: [
+      ...lead(),
+      nameColumn("Источник"),
+      { head: "За что", cell: reasonOf, text: true },
+      { head: "Врач", cell: (r) => (isPayment(r) && r.doctor) || "—", text: true, className: LATE },
+    ],
+  },
+  expenses: {
+    what: "Расходов",
+    columns: [...lead(), nameColumn("Наименование"), { head: "Категория", cell: reasonOf, text: true }],
+  },
+  salaries: {
+    what: "Выплат",
+    columns: [
+      ...lead(),
+      nameColumn("Сотрудник"),
+      { head: "Тип", cell: reasonOf },
+      {
+        head: "Период",
+        text: true,
+        className: "hidden @min-[720px]:table-cell",
+        cell: (r) =>
+          isSalary(r) && (
+            <>
+              <span className="whitespace-nowrap">{dateShort(r.periodFrom)} –</span> <span className="whitespace-nowrap">{dateShort(r.periodTo)}</span>
+            </>
+          ),
+      },
+      { head: "Должность", cell: (r) => isSalary(r) && r.role, className: LATE },
+    ],
+  },
 };
-const has = (q: string, ...s: (string | undefined)[]) => s.join(" ").toLowerCase().includes(q.trim().toLowerCase());
-const total = (rows: { amount: number }[]) => rows.reduce((s, r) => s + r.amount, 0);
 
-const Totals = ({ items }: { items: [string, number][] }) => (
-  <dl className="num flex flex-wrap gap-x-8 gap-y-2 px-1">
-    {items.map(([k, v]) => (
-      <div key={k}>
-        <dt className="text-[13px] text-mut">{k}</dt>
-        <dd className="text-xl font-medium">{money(v)}</dd>
-      </div>
-    ))}
-  </dl>
-);
+/**
+ * Список операций, один на все чипсы: галочки, действия строки и пачкой, страницы, карточки на телефоне.
+ * Изменить можно всё. Повторить оплату визита нельзя: она всегда за конкретный визит.
+ */
+const manual = (r: Operation) => !isPayment(r);
 
-const NoRows = ({ any, what }: { any: boolean; what: string }) => (
-  <Empty title={any ? "Ничего не нашли" : `${what} нет`} />
-);
-
-/* ---------- Доходы ---------- */
-
-const NO_INCOME = { method: "", kind: "" };
-
-function IncomeTab({ range, dates }: TabProps) {
-  const rows = useLast(useQuery(api.finance.income, range));
-  const [q, setQ] = useState("");
-  const [f, setF] = useState(NO_INCOME);
-  const [openId, open] = useState<string | null>(null);
-  const shown = (rows ?? []).filter(
-    (r) => has(q, r.patient, r.doctor, r.service) && (!f.method || r.method === f.method) && (!f.kind || r.kind === f.kind),
+function Register({
+  chip,
+  rows,
+  found,
+  of,
+  archive,
+  clean,
+  onReset,
+  onOpen,
+}: {
+  chip: Chip;
+  /** Всё за период; undefined — ещё грузится. */
+  rows: Operation[] | undefined;
+  /** Что осталось после поиска и фильтров, уже по порядку. */
+  found: Operation[];
+  /** Поиск, фильтры и порядок: изменились — список с первой страницы. */
+  of: unknown[];
+  archive: boolean;
+  /** Ни поиска, ни фильтров. */
+  clean: boolean;
+  onReset: () => void;
+  onOpen: (r: Operation) => void;
+}) {
+  const { columns, what } = LISTS[chip];
+  const setArchived = useMutation(api.finance.setArchived);
+  const repeat = useMutation(api.finance.repeat);
+  const undoRepeat = useMutation(api.finance.undoRepeat);
+  const { busy, run } = useAction();
+  const cards = !useMedia("(min-width: 768px)");
+  const [at, setAt] = useState({ of: "", page: 1 });
+  const [size, setSize] = usePageSize("finance");
+  const key = JSON.stringify([of, size]);
+  const page = Math.min(at.of === key ? at.page : 1, Math.max(1, Math.ceil(found.length / size)));
+  const here = found.slice((page - 1) * size, page * size);
+  const sel = useSelection<string>(
+    found.map((r) => r._id),
+    here.map((r) => r._id),
   );
-  const row = rows?.find((r) => r._id === openId);
+  const chosen = found.filter((r) => sel.has(r._id));
+
+  const count = (list: Operation[], n: number) => (n === 1 && list.length === 1 ? nameOf(list[0]) : plural(n, "транзакция", "транзакции", "транзакций"));
+  /** Вопросов нет: ошибку отменяют кнопкой в сообщении. */
+  const move = async (list: Operation[], archived: boolean) => {
+    const done = await run(() => setArchived({ ids: list.map((r) => r._id), archived }));
+    if (!done?.length) return;
+    sel.drop(done);
+    toast(`${archived ? "В архиве" : "Возвращено из архива"}: ${count(list, done.length)}`, "ok", {
+      label: "Отменить",
+      onClick: () => void run(() => setArchived({ ids: done, archived: !archived })),
+    });
+  };
+  const again = async (list: Operation[]) => {
+    const made = await run(() => repeat({ ids: list.map((r) => r._id as OtherIncome["_id"] | Expense["_id"] | Salary["_id"]) }));
+    if (!made?.length) return;
+    sel.drop(list.map((r) => r._id));
+    toast(`Повторено сегодняшним числом: ${count(list, made.length)}`, "ok", { label: "Отменить", onClick: () => void run(() => undoRepeat({ ids: made })) });
+  };
+  const actions = (r: Operation): RowAction[] => [
+    { label: "Изменить", icon: Pencil, onClick: () => onOpen(r) },
+    { label: "Повторить", icon: Repeat, disabled: busy || r.archived || !manual(r), onClick: () => again([r]) },
+    r.archived
+      ? { label: "Вернуть из архива", icon: ArchiveRestore, onClick: () => move([r], false) }
+      : { label: "В архив", icon: Archive, onClick: () => move([r], true) },
+  ];
+  const check = (r: Operation) => <Check44 label={`Выбрать: ${nameOf(r)}`} checked={sel.has(r._id)} onChange={(on, shift) => sel.toggle(r._id, on, shift)} />;
+
   return (
     <>
-      {dates}
-      <div className="flex flex-wrap gap-2">
-        <SearchBox value={q} onChange={setQ} placeholder="Пациент, врач или услуга" />
-        <Filters count={Object.values(f).filter(Boolean).length} value={f} initial={NO_INCOME} onApply={setF}>
-          {(f, set) => (
-            <>
-              <Field label="Способ оплаты">
-                <Select value={f.method} onChange={(e) => set({ method: e.target.value })}>
-                  <option value="">Все</option>
-                  <Options of={METHOD} />
-                </Select>
-              </Field>
-              <Field label="Операция">
-                <Select value={f.kind} onChange={(e) => set({ kind: e.target.value })}>
-                  <option value="">Все</option>
-                  <Options of={{ payment: "Оплаты", refund: "Возвраты" }} />
-                </Select>
-              </Field>
-            </>
-          )}
-        </Filters>
-      </div>
-      <Totals
-        items={[
-          ["Оплаты", total(shown.filter((r) => r.kind === "payment"))],
-          ["Возвраты", total(shown.filter((r) => r.kind === "refund"))],
-          ["Итого поступило", total(shown)],
-        ]}
-      />
       <Card>
         {!rows ? (
           <Loading rows={8} />
-        ) : shown.length ? (
-          <Table head={["Дата и время", "Пациент", "Услуга", "Врач", "Способ", "Сумма"]} min={900} hug={1200}>
-            {shown.map((r) => (
-              <Row key={r._id} onClick={() => open(r._id)}>
-                <Cell className="num whitespace-nowrap">
-                  <button type="button">{dateTime(r.at)}</button>
-                </Cell>
-                <Cell className="font-medium">{r.patient}</Cell>
-                <Cell>
-                  <span className={cx("block", HUG_TEXT)}>{r.service}</span>
-                </Cell>
-                <Cell>{r.doctor}</Cell>
-                <Cell>{METHOD[r.method]}</Cell>
-                <Cell className={cx("num whitespace-nowrap", r.kind === "refund" && "text-red-h")}>
-                  {r.kind === "refund" && "Возврат "}
-                  {money(r.amount)}
-                </Cell>
-              </Row>
-            ))}
-          </Table>
-        ) : (
-          <NoRows any={rows.length > 0} what="Поступлений" />
-        )}
-      </Card>
-      {row && <IncomeDrawer key={row._id} r={row} onClose={() => open(null)} />}
-    </>
-  );
-}
-
-function IncomeDrawer({ r, onClose }: { r: Income; onClose: () => void }) {
-  const rest = r.paymentAmount - r.refunded;
-  const [refunding, setRefunding] = useState(false);
-  const [amount, setAmount] = useState<number | null>(rest);
-  const [reason, setReason] = useState("");
-  const refund = useMutation(api.finance.refund);
-  const { current } = useStaff();
-  const { busy, run } = useAction();
-  const isRefund = r.kind === "refund";
-  const submit = async () => {
-    if (!amount || !current) return;
-    const ok = await run(() => refund({ paymentId: r.paymentId, amount, reason, staffId: current._id }), "Возврат оформлен");
-    if (ok !== undefined) onClose();
-  };
-  return (
-    <Drawer
-      title={isRefund ? "Возврат" : "Оплата"}
-      onClose={onClose}
-      footer={
-        isRefund ? undefined : refunding ? (
+        ) : found.length ? (
           <>
-            <Btn variant="soft" onClick={() => setRefunding(false)}>
-              Назад
-            </Btn>
-            <Btn type="submit" form="refund" disabled={busy || !amount || amount > rest}>
-              Оформить возврат
-            </Btn>
-          </>
-        ) : (
-          <Btn disabled={rest === 0} onClick={() => { setAmount(rest); setRefunding(true); }}>
-            {rest === 0 ? "Возвращено полностью" : "Оформить возврат"}
-          </Btn>
-        )
-      }
-    >
-      <Facts>
-        <Fact label="Пациент">
-          <Link to={`/patients/${r.patientId}?tab=finance`} className="underline underline-offset-4">
-            {r.patient}
-          </Link>
-        </Fact>
-        <Fact label="Услуга">{r.service}</Fact>
-        <Fact label="Врач">{r.doctor}</Fact>
-        <Fact label={isRefund ? "Дата возврата" : "Дата оплаты"}>{dateTime(r.at)}</Fact>
-        <Fact label="Сумма">{isRefund ? <span className="text-red-h">{money(-Math.abs(r.amount))}</span> : money(r.amount)}</Fact>
-        <Fact label="Способ">{METHOD[r.method]}</Fact>
-        <Fact label="Сотрудник">{r.staff}</Fact>
-        {r.comment && <Fact label={isRefund ? "Причина" : "Комментарий"}>{r.comment}</Fact>}
-        {isRefund ? (
-          <Fact label="Платёж">
-            {money(r.paymentAmount)}, {dateTime(r.paidAt)}
-          </Fact>
-        ) : (
-          r.refunded > 0 && <Fact label="Возвращено">{money(r.refunded)}</Fact>
-        )}
-      </Facts>
-      {refunding && (
-        <form
-          id="refund"
-          onSubmit={(e) => {
-            e.preventDefault();
-            submit();
-          }}
-        >
-          <Group label="Возврат">
-            <Field label="Сумма возврата" hint={`Можно вернуть до ${money(rest)}`}>
-              <MoneyInput required placeholder="Вся сумма или часть" value={amount} onChange={setAmount} />
-            </Field>
-            <Field label="Причина возврата">
-              <Area required placeholder="Например, пациент отказался от процедуры" value={reason} onChange={(e) => setReason(e.target.value)} />
-            </Field>
-            <p className="text-[13px] text-mut">
-              CRM только учитывает возврат, деньги нужно вернуть пациенту отдельно. Если услуга оказана, а её стоимость не снижена, сумма
-              возврата станет долгом: после возврата измените стоимость визита в записи.
-            </p>
-          </Group>
-        </form>
-      )}
-    </Drawer>
-  );
-}
-
-/* ---------- Расходы ---------- */
-
-const NO_EXPENSE = { category: "", method: "" };
-
-function ExpensesTab({ range, today, dates, action, onAction }: TabProps) {
-  const rows = useLast(useQuery(api.finance.expenses, range));
-  const categories = useQuery(api.finance.categories);
-  const saveCategory = useMutation(api.finance.saveCategory);
-  const removeCategory = useMutation(api.finance.removeCategory);
-  const [q, setQ] = useState("");
-  const [f, setF] = useState(NO_EXPENSE);
-  const [row, open] = useState<Expense | null>(null);
-  const shown = (rows ?? []).filter(
-    (r) => has(q, r.title, r.comment) && (!f.category || r.categoryId === f.category) && (!f.method || r.method === f.method),
-  );
-  return (
-    <>
-      {dates}
-      <div className="flex flex-wrap gap-2">
-        <SearchBox value={q} onChange={setQ} placeholder="Наименование расхода" />
-        <Filters count={Object.values(f).filter(Boolean).length} value={f} initial={NO_EXPENSE} onApply={setF}>
-          {(f, set) => (
-            <>
-              <Field label="Категория">
-                <Select value={f.category} onChange={(e) => set({ category: e.target.value })}>
-                  <option value="">Все</option>
-                  {categories?.map((c) => (
-                    <option key={c._id} value={c._id}>
-                      {c.name}
-                    </option>
+            {cards ? (
+              <ul className="grid grid-cols-1 gap-2">
+                {here.map((r) => {
+                  return (
+                    // Тот же каркас, что у карточек услуг и пациентов: высота у всех одна.
+                    <li key={r._id} onClick={() => onOpen(r)} className={cx("cursor-pointer rounded-in pt-2 pb-3 transition", sel.has(r._id) ? "bg-hov" : "bg-soft")}>
+                      <div className="flex items-center pr-1.5">
+                        {check(r)}
+                        <button type="button" className="min-w-0 flex-1 text-left leading-snug font-medium">
+                          <span className="line-clamp-2">{nameOf(r)}</span>
+                        </button>
+                        <RowActions menu name={nameOf(r)} actions={actions(r)} />
+                      </div>
+                      <div className="num mt-1.5 grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 px-[13px] text-[13px] whitespace-nowrap text-mut">
+                        <span className="truncate">{reasonOf(r)}</span>
+                        <span className="text-right"><Sum r={r} sign={chip === "all"} /></span>
+                        <span className="truncate">{chip === "all" ? `${dayOf(r)} · ${typeOf(r)}` : dayOf(r)}</span>
+                        <span className="text-right">{METHOD[r.method]}</span>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <div className="@container">
+                <Table
+                  min={0}
+                  hug={1200}
+                  tail
+                  tight
+                  lead={<Check44 label="Выбрать все на странице" checked={sel.page.checked} some={sel.page.some} onChange={sel.page.toggle} className="h-7" />}
+                  head={columns.map(({ head, className }, i) => [head, "left", cx(i === 0 && "pl-1", className)])}
+                >
+                  {here.map((r) => (
+                    <Row key={r._id} on={sel.has(r._id)} onClick={() => onOpen(r)}>
+                      <Cell className="w-px p-0">{check(r)}</Cell>
+                      {columns.map(({ head, cell, className, text }, i) => (
+                        <Cell key={head} className={cx("h-[60px] py-1", i === 0 && "pl-1", !text && "num whitespace-nowrap", className)}>
+                          {i === 0 ? <button type="button">{cell(r)}</button> : text ? <span className={cx(TEXT, cell === nameOf && "min-w-[146px]")}>{cell(r)}</span> : cell(r)}
+                        </Cell>
+                      ))}
+                      <Cell tail className="w-px py-1 pr-2 pl-0">
+                        <RowActions name={nameOf(r)} actions={actions(r)} />
+                      </Cell>
+                    </Row>
                   ))}
-                </Select>
-              </Field>
-              <MethodFilter value={f.method} onChange={(method) => set({ method })} />
-            </>
-          )}
-        </Filters>
-      </div>
-      <Totals items={[["Итого расходов", total(shown)]]} />
-      <Card>
-        {!rows ? (
-          <Loading />
-        ) : shown.length ? (
-          <Table head={["Дата", "Наименование", "Категория", "Способ", "Сумма"]} hug={880}>
-            {shown.map((r) => (
-              <Row key={r._id} onClick={() => open(r)}>
-                <Cell className="whitespace-nowrap">{dateShort(r.date)}</Cell>
-                <Cell>
-                  <button type="button" className={cx("text-left font-medium", HUG_TEXT)}>
-                    {r.title}
-                  </button>
-                </Cell>
-                <Cell>{r.category}</Cell>
-                <Cell>{OUT_METHOD[r.method]}</Cell>
-                <Cell className="num whitespace-nowrap">{money(r.amount)}</Cell>
-              </Row>
-            ))}
-          </Table>
+                </Table>
+              </div>
+            )}
+            <Pagination page={page} size={size} total={found.length} onPage={(n) => setAt({ of: key, page: n })} onSize={setSize} />
+          </>
+        ) : clean ? (
+          <Empty title={`${what} за последний месяц нет`} />
         ) : (
-          <NoRows any={rows.length > 0} what="Расходов" />
+          <Empty title={archive && !rows.some((r) => r.archived) ? "В архиве ничего нет" : "Ничего не нашли"}>
+            <Btn variant="soft" onClick={onReset}>
+              Сбросить всё
+            </Btn>
+          </Empty>
         )}
       </Card>
-      {action === "categories" && categories && (
-        <CategoriesDrawer
-          title="Категории расходов"
-          usedBy="расходов"
-          example="Например, аренда"
-          items={categories}
-          onSave={(name, id) => saveCategory({ name, id })}
-          onRemove={(id, moveTo) => removeCategory({ id, moveTo })}
-          onClose={() => onAction(null)}
-        />
-      )}
-      {(action === "add" || row) && categories && (
-        <ExpenseDrawer
-          e={row}
-          today={today}
-          categories={categories}
-          onClose={() => {
-            open(null);
-            onAction(null);
-          }}
-        />
-      )}
+      <BulkBar count={sel.picked.length} total={found.length} all="Выбрать все" onAll={sel.everything} onClear={sel.clear}>
+        {!archive && (
+          <Btn sm variant="white" icon={Repeat} disabled={busy || !chosen.every(manual)} onClick={() => again(chosen)}>
+            Повторить
+          </Btn>
+        )}
+        <Btn sm variant="white" icon={archive ? ArchiveRestore : Archive} disabled={busy} onClick={() => move(chosen, !archive)}>
+          {archive ? "Вернуть" : "В архив"}
+        </Btn>
+      </BulkBar>
     </>
   );
 }
 
-const MethodFilter = ({ value, onChange }: { value: string; onChange: (m: string) => void }) => (
-  <Field label="Способ оплаты">
-    <Select value={value} onChange={(e) => onChange(e.target.value)}>
-      <option value="">Все</option>
-      <Options of={OUT_METHOD} />
-    </Select>
-  </Field>
-);
+/* ---------- Дровер транзакции ---------- */
 
-function AmountAndMethod({ f, set }: { f: { amount: number | null; method: OutMethod }; set: (p: { amount?: number | null; method?: OutMethod }) => void }) {
-  return (
-    <div className="grid gap-3 sm:grid-cols-2">
-      <Field label="Сумма">
-        <MoneyInput required placeholder="Например, 50 000" value={f.amount} onChange={(amount) => set({ amount })} />
-      </Field>
-      <Field label="Способ оплаты">
-        <Select value={f.method} onChange={(e) => set({ method: e.target.value as OutMethod })}>
-          <Options of={OUT_METHOD} />
-        </Select>
-      </Field>
-    </div>
-  );
-}
-
-function ExpenseDrawer({ e, today, categories, onClose }: { e: Expense | null; today: string; categories: { _id: Id<"expenseCategories">; name: string }[]; onClose: () => void }) {
-  const [initial] = useState(() => ({
-    date: e?.date ?? today,
-    categoryId: (e?.categoryId ?? "") as Id<"expenseCategories"> | "",
-    title: e?.title ?? "",
-    amount: e?.amount ?? (null as number | null),
-    method: (e?.method ?? "card") as OutMethod,
-    comment: e?.comment ?? "",
-  }));
-  const save = useMutation(api.finance.saveExpense);
-  const { busy, run } = useAction();
-  const send = (f: typeof initial) => save({ ...f, id: e?._id, categoryId: f.categoryId as Id<"expenseCategories">, amount: f.amount! });
-  const auto = useAutosave(initial, e ? send : null, (f) =>
-    !f.date ? "Укажите дату" : !f.categoryId ? "Выберите категорию" : !f.title.trim() ? "Укажите наименование расхода" : !f.amount ? "Укажите сумму" : "",
-  );
-  const { draft: f, set } = auto;
-  return (
-    <Drawer
-      title={e ? "Расход" : "Новый расход"}
-      onClose={onClose}
-      auto={auto}
-      footer={
-        e ? undefined : (
-          <Btn type="submit" form="expense" disabled={busy}>
-            Добавить расход
-          </Btn>
-        )
-      }
-    >
-      <form
-        id="expense"
-        className="grid gap-4"
-        onSubmit={async (ev) => {
-          ev.preventDefault();
-          if (e) return void auto.flush();
-          if (f.amount && (await run(() => send(f), "Расход добавлен")) !== undefined) onClose();
-        }}
-      >
-        <Field label="Дата">
-          <DateInput required value={f.date} onChange={(date) => set({ date })} />
-        </Field>
-        <Field label="Категория расхода">
-          <Select required value={f.categoryId} onChange={(x) => set({ categoryId: x.target.value as Id<"expenseCategories"> })}>
-            <option value="" disabled>
-              На что потратили
-            </option>
-            {categories.map((c) => (
-              <option key={c._id} value={c._id}>
-                {c.name}
-              </option>
-            ))}
-          </Select>
-        </Field>
-        <Field label="Наименование расхода">
-          <Input required placeholder="Например, перчатки и маски" value={f.title} onChange={(x) => set({ title: x.target.value }, "pause")} />
-        </Field>
-        <AmountAndMethod f={f} set={set} />
-        <Field label="Комментарий">
-          <Area placeholder="Например, поставщик и номер счёта" value={f.comment} onChange={(x) => set({ comment: x.target.value }, "pause")} />
-        </Field>
-      </form>
-    </Drawer>
-  );
-}
-
-/* ---------- Зарплаты ---------- */
-
-const NO_SALARY = { method: "" };
-
-function SalariesTab({ range, today, dates, action, onAction }: TabProps) {
-  const rows = useLast(useQuery(api.finance.salaries, range));
-  const [q, setQ] = useState("");
-  const [f, setF] = useState(NO_SALARY);
-  const [row, open] = useState<Salary | null>(null);
-  const shown = (rows ?? []).filter((r) => has(q, r.staff, r.role) && (!f.method || r.method === f.method));
-  return (
-    <>
-      {dates}
-      <div className="flex flex-wrap gap-2">
-        <SearchBox value={q} onChange={setQ} placeholder="Сотрудник" />
-        <Filters count={f.method ? 1 : 0} value={f} initial={NO_SALARY} onApply={setF}>
-          {(f, set) => (
-            <>
-              <MethodFilter value={f.method} onChange={(method) => set({ method })} />
-            </>
-          )}
-        </Filters>
-      </div>
-      <Totals items={[["Итого выплачено", total(shown)]]} />
-      <Card>
-        {!rows ? (
-          <Loading />
-        ) : shown.length ? (
-          <Table head={["Дата выплаты", "Сотрудник", "Период", "Способ", "Сумма"]} hug={880}>
-            {shown.map((r) => (
-              <Row key={r._id} onClick={() => open(r)}>
-                <Cell className="whitespace-nowrap">{dateShort(r.date)}</Cell>
-                <Cell>
-                  <button type="button" className="text-left font-medium">
-                    {r.staff}
-                  </button>
-                  <span className="block text-[12.5px] text-mut">{r.role}</span>
-                </Cell>
-                <Cell>
-                  {dateShort(r.periodFrom)} – {dateShort(r.periodTo)}
-                </Cell>
-                <Cell>{OUT_METHOD[r.method]}</Cell>
-                <Cell className="num whitespace-nowrap">{money(r.amount)}</Cell>
-              </Row>
-            ))}
-          </Table>
-        ) : (
-          <NoRows any={rows.length > 0} what="Выплат" />
-        )}
-      </Card>
-      {(action === "add" || row) && (
-        <SalaryDrawer
-          s={row}
-          today={today}
-          onClose={() => {
-            open(null);
-            onAction(null);
-          }}
-        />
-      )}
-    </>
-  );
-}
-
-function SalaryDrawer({ s, today, onClose }: { s: Salary | null; today: string; onClose: () => void }) {
-  const [initial] = useState(() => ({
-    date: s?.date ?? today,
-    staffId: (s?.staffId ?? "") as Id<"staff"> | "",
-    periodFrom: s?.periodFrom ?? today.slice(0, 8) + "01",
-    periodTo: s?.periodTo ?? today,
-    amount: s?.amount ?? (null as number | null),
-    method: (s?.method ?? "transfer") as OutMethod,
-    comment: s?.comment ?? "",
-  }));
-  const staff = useQuery(api.staff.list);
-  const save = useMutation(api.finance.saveSalary);
-  const { busy, run } = useAction();
-  const send = (f: typeof initial) => save({ ...f, id: s?._id, staffId: f.staffId as Id<"staff">, amount: f.amount! });
-  const auto = useAutosave(initial, s ? send : null, (f) =>
-    !f.date || !f.periodFrom || !f.periodTo
-      ? "Укажите дату"
-      : f.periodFrom > f.periodTo
-        ? "Период закончился раньше, чем начался"
-        : !f.staffId
-          ? "Выберите сотрудника"
-          : !f.amount
-            ? "Укажите сумму"
-            : "",
-  );
-  const { draft: f, set } = auto;
-  return (
-    <Drawer
-      title={s ? "Выплата" : "Новая выплата"}
-      onClose={onClose}
-      auto={auto}
-      footer={
-        s ? undefined : (
-          <Btn type="submit" form="salary" disabled={busy}>
-            Добавить выплату
-          </Btn>
-        )
-      }
-    >
-      <form
-        id="salary"
-        className="grid gap-4"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          if (s) return void auto.flush();
-          if (f.amount && (await run(() => send(f), "Выплата добавлена")) !== undefined) onClose();
-        }}
-      >
-        <Field label="Дата выплаты">
-          <DateInput required value={f.date} onChange={(date) => set({ date })} />
-        </Field>
-        <Field label="Сотрудник">
-          <Select required value={f.staffId} onChange={(e) => set({ staffId: e.target.value as Id<"staff"> })}>
-            <option value="" disabled>
-              Кому выплачиваем
-            </option>
-            {staff?.map((x) => (
-              <option key={x._id} value={x._id}>
-                {x.name} · {x.role}
-              </option>
-            ))}
-          </Select>
-        </Field>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Период с">
-            <DateInput required value={f.periodFrom} onChange={(periodFrom) => set({ periodFrom })} />
-          </Field>
-          <Field label="Период по">
-            <DateInput required min={f.periodFrom} value={f.periodTo} onChange={(periodTo) => set({ periodTo })} />
-          </Field>
-        </div>
-        <AmountAndMethod f={f} set={set} />
-        <Field label="Комментарий">
-          <Area placeholder="Например, аванс или премия" value={f.comment} onChange={(e) => set({ comment: e.target.value }, "pause")} />
-        </Field>
-      </form>
-    </Drawer>
-  );
+function OperationDrawer({ r, ...rest }: Omit<ComponentProps<typeof EditTransaction>, "r" | "kind"> & { r: Operation }) {
+  if (isPayment(r) && r.kind === "refund") return <EditRefund r={r} today={rest.today} onClose={rest.onClose} />;
+  return <EditTransaction r={r} kind={isSalary(r) ? "salaries" : isExpense(r) ? "expenses" : "income"} {...rest} />;
 }

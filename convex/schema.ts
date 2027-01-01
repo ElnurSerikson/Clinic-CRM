@@ -3,9 +3,9 @@ import { v } from "convex/values";
 import { photoFields } from "./lib/photo";
 
 export const sex = v.union(v.literal("m"), v.literal("f"));
-export const payMethod = v.union(v.literal("cash"), v.literal("card"), v.literal("qr"));
-/** Для расходов и зарплат дополнительно нужен банковский перевод. */
-export const outMethod = v.union(payMethod, v.literal("transfer"));
+/** Способ оплаты: один список для поступлений и выплат. */
+export const payMethod = v.union(v.literal("cash"), v.literal("card"), v.literal("qr"), v.literal("transfer"));
+export const salaryType = v.union(v.literal("salary"), v.literal("advance"), v.literal("bonus"));
 export const visitType = v.union(
   v.literal("primary"),
   v.literal("repeat"),
@@ -199,45 +199,82 @@ export default defineSchema({
     staffId: v.id("staff"),
     comment: v.optional(v.string()),
     paidAt: v.number(),
+    /** Операцию убрали в архив. У оплат и возвратов это только вид списка: деньги у пациента и врача не меняются. */
+    archivedAt: v.optional(v.number()),
   })
     .index("by_appointment", ["appointmentId"])
     .index("by_patient", ["patientId"])
     .index("by_doctor", ["doctorId", "paidAt"])
     .index("by_time", ["paidAt"]),
   refunds: defineTable({
-    paymentId: v.id("payments"),
-    appointmentId: v.id("appointments"),
-    patientId: v.id("patients"),
-    doctorId: v.id("doctors"),
+    /** Что вернули: оплату визита или доход без визита. Указано ровно одно. */
+    paymentId: v.optional(v.id("payments")),
+    incomeId: v.optional(v.id("incomes")),
+    /** Визит и врач есть только у возврата оплаты визита, пациента нет у продажи без него. */
+    appointmentId: v.optional(v.id("appointments")),
+    patientId: v.optional(v.id("patients")),
+    doctorId: v.optional(v.id("doctors")),
     amount: v.number(),
+    /** Нет — вернули тем же способом, каким платили. */
+    method: v.optional(payMethod),
     reason: v.string(),
     staffId: v.id("staff"),
     refundedAt: v.number(),
+    /** Операцию убрали в архив. У оплат и возвратов это только вид списка: деньги у пациента и врача не меняются. */
+    archivedAt: v.optional(v.number()),
   })
     .index("by_payment", ["paymentId"])
+    .index("by_income", ["incomeId"])
     .index("by_appointment", ["appointmentId"])
     .index("by_patient", ["patientId"])
     .index("by_doctor", ["doctorId", "refundedAt"])
     .index("by_time", ["refundedAt"]),
 
+  /**
+   * Доходы без привязки к визиту: от пациента (аванс, оплата без записи) и прочие. Оплаты визитов лежат в payments.
+   * Без категории — «Оплата услуг».
+   */
+  incomeCategories: defineTable({ name: v.string() }),
+  incomes: defineTable({
+    date: v.string(),
+    categoryId: v.optional(v.id("incomeCategories")),
+    patientId: v.optional(v.id("patients")),
+    /** Какую услугу оплатили. Нет у остатка после зачёта за визит. */
+    serviceId: v.optional(v.id("services")),
+    title: v.string(),
+    amount: v.number(),
+    method: payMethod,
+    comment: v.optional(v.string()),
+    /** Операцию убрали в архив: в списке её нет. */
+    archivedAt: v.optional(v.number()),
+  })
+    .index("by_date", ["date"])
+    .index("by_patient", ["patientId"])
+    .index("by_category", ["categoryId"]),
   expenseCategories: defineTable({ name: v.string() }),
   expenses: defineTable({
     date: v.string(),
     categoryId: v.id("expenseCategories"),
     title: v.string(),
     amount: v.number(),
-    method: outMethod,
+    method: payMethod,
     comment: v.optional(v.string()),
+    /** Операцию убрали в архив: в списке её нет. */
+    archivedAt: v.optional(v.number()),
   })
     .index("by_date", ["date"])
     .index("by_category", ["categoryId"]),
   salaries: defineTable({
     date: v.string(),
     staffId: v.id("staff"),
+    /** Без значения — выплата, внесённая до появления типов: это оклад. */
+    type: v.optional(salaryType),
     periodFrom: v.string(),
     periodTo: v.string(),
     amount: v.number(),
-    method: outMethod,
+    method: payMethod,
     comment: v.optional(v.string()),
+    /** Операцию убрали в архив: в списке её нет. */
+    archivedAt: v.optional(v.number()),
   }).index("by_date", ["date"]),
 });

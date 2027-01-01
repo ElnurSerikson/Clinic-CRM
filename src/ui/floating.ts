@@ -40,9 +40,13 @@ export function useFloating({
       el.style.left = `${Math.max(8, Math.min(a.left, innerWidth - 8 - w))}px`;
     };
     place();
+    // Список при вводе становится короче или длиннее: держим его у поля.
+    const size = new ResizeObserver(() => place());
+    size.observe(el);
     addEventListener("resize", place);
     addEventListener("scroll", place, true);
     return () => {
+      size.disconnect();
       removeEventListener("resize", place);
       removeEventListener("scroll", place, true);
     };

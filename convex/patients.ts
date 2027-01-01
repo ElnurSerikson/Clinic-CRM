@@ -9,11 +9,12 @@ import {
   fail,
   fullName,
   must,
+  patientIncomes, refundsOf,
   phoneDigits,
 } from "./lib/model";
 import { clearPhoto, photoArgs, photoUrl, photoUrls, replacePhoto } from "./lib/photo";
 import { plain } from "./lib/text";
-import { clinicNow, isDate } from "./lib/schedule";
+import { clinicNow, isDate, momentOf } from "./lib/schedule";
 import { person } from "./schema";
 
 /** Реестр целиком с производными показателями: поиск и фильтры мгновенно работают на клиенте. */
@@ -54,25 +55,36 @@ export const list = query({
 });
 
 /** Лёгкий поиск для дровера записи. */
+/** Подходит ли пациент под запрос: части ФИО в любом порядке, телефон или ИИН. */
+function matches(text: string) {
+  const words = plain(text).split(/\s+/).filter(Boolean);
+  const digits = text.replace(/\D/g, "");
+  const isNumber = digits.length >= 3 && !/\p{L}/u.test(text);
+  const tail = digits.replace(/^8(?=\d)/, "7");
+  return (p: Doc<"patients">) =>
+    isNumber
+      ? p.phoneDigits.includes(digits) || p.phoneDigits.includes(tail) || !!p.iin?.includes(digits)
+      : words.every((w) => plain(fullName(p)).includes(w));
+}
+
 export const search = query({
   args: { text: v.string() },
   handler: async (ctx, { text }) => {
-    const words = plain(text).split(/\s+/).filter(Boolean);
-    if (!words.length) return [];
-    const digits = text.replace(/\D/g, "");
-    const isNumber = digits.length >= 3 && !/\p{L}/u.test(text);
-    const tail = digits.replace(/^8(?=\d)/, "7");
+    if (!text.trim()) return [];
     const all = await ctx.db.query("patients").collect();
-    const found = all
-      .filter((p) => p.archivedAt === undefined)
-      .filter((p) =>
-        isNumber
-          ? p.phoneDigits.includes(digits) || p.phoneDigits.includes(tail) || p.iin?.includes(digits)
-          : words.every((w) => plain(fullName(p)).includes(w)),
-      )
-      .slice(0, 8);
+    const found = all.filter((p) => p.archivedAt === undefined).filter(matches(text)).slice(0, 8);
     return Promise.all(found.map((p) => brief(ctx, p)));
   },
+});
+
+/** Поиск по всей базе вместе с архивом: оплату принимают и от тех, кого убрали из списка. Пустой запрос — все. */
+export const find = query({
+  args: { text: v.string() },
+  handler: async (ctx, { text }) =>
+    (await ctx.db.query("patients").collect())
+      .filter(matches(text))
+      .map((p) => ({ _id: p._id, name: fullName(p), birthDate: p.birthDate, phone: p.phone }))
+      .sort((a, b) => a.name.localeCompare(b.name, "ru")),
 });
 
 const brief = async (ctx: QueryCtx, p: Doc<"patients">) => ({
@@ -257,7 +269,7 @@ export const visits = query({
               kind: "refund" as const,
               at: r.refundedAt,
               amount: r.amount,
-              method: money.payments.find((p) => p._id === r.paymentId)!.method,
+              method: r.method ?? money.payments.find((p) => p._id === r.paymentId)!.method,
               staff: await staff(r.staffId),
               comment: r.reason as string | undefined,
             })),
@@ -266,6 +278,35 @@ export const visits = query({
       }),
     );
   },
+});
+
+/** Доходы пациента без привязки к визиту и возвраты по ним: в истории платежей стоят рядом с оплатами визитов. */
+export const incomes = query({
+  args: { id: v.id("patients") },
+  handler: async (ctx, { id }) =>
+    (
+      await Promise.all(
+        (await patientIncomes(ctx, id)).map(async (r) => {
+          const about = {
+            title: r.title,
+            service: r.serviceId && (await ctx.db.get(r.serviceId))?.name,
+            category: r.categoryId ? ((await ctx.db.get(r.categoryId))?.name ?? "—") : "Оплата услуг",
+          };
+          return [
+            { ...about, _id: r._id as string, kind: "income" as "income" | "refund", at: momentOf(r), amount: r.amount, method: r.method, comment: r.comment },
+            ...(await refundsOf(ctx, r._id)).map((b) => ({
+              ...about,
+              _id: b._id as string,
+              kind: "refund" as "income" | "refund",
+              at: b.refundedAt,
+              amount: b.amount,
+              method: b.method ?? r.method,
+              comment: b.reason as string | undefined,
+            })),
+          ];
+        }),
+      )
+    ).flat(),
 });
 
 export const medcard = query({

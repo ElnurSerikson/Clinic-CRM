@@ -1,7 +1,7 @@
 import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { fits, isDate, overlaps, workingIntervals, type Interval } from "./schedule";
+import { clinicNow, dayStartTs, fits, isDate, overlaps, workingIntervals, type Interval } from "./schedule";
 
 export function fail(message: string): never {
   throw new ConvexError(message);
@@ -124,9 +124,62 @@ export function groupSum<K extends string>(rows: { amount: number }[], key: (r: 
   return m;
 }
 
+/** Доходы пациента без визита. Архивные не считаются вместе со своими возвратами: в архив убирают ошибочный доход. */
+export const patientIncomes = async (ctx: QueryCtx, patientId: Id<"patients">) =>
+  (
+    await ctx.db
+      .query("incomes")
+      .withIndex("by_patient", (q) => q.eq("patientId", patientId))
+      .collect()
+  ).filter((r) => r.archivedAt === undefined);
+
+/** День, когда деньги уже перешли из рук в руки. */
+export function checkPast(date: string, what: string) {
+  if (!isDate(date)) fail("Укажите дату");
+  if (date > clinicNow(Date.now()).date) fail(`${what} ещё не наступила`);
+}
+/** Сегодня — текущее время, прошлый день — его начало. Если день не меняли, время остаётся прежним. */
+export function momentAt(date?: string, old?: number) {
+  const now = Date.now();
+  if (old !== undefined && (date === undefined || clinicNow(old).date === date)) return old;
+  return date === undefined || date === clinicNow(now).date ? now : dayStartTs(date);
+}
+
+/** Возвраты по оплате визита или по доходу без визита. */
+export const refundsOf = (ctx: QueryCtx, id: Id<"payments"> | Id<"incomes">) => {
+  const payment = ctx.db.normalizeId("payments", id);
+  const q = ctx.db.query("refunds");
+  return (
+    payment ? q.withIndex("by_payment", (x) => x.eq("paymentId", payment)) : q.withIndex("by_income", (x) => x.eq("incomeId", id as Id<"incomes">))
+  ).collect();
+};
+
+/** Платёж за визит. Пересчитать пациента должен тот, кто вызвал. */
+export async function addPayment(
+  ctx: MutationCtx,
+  a: Doc<"appointments">,
+  { date, ...p }: Pick<Doc<"payments">, "amount" | "method" | "staffId" | "comment"> & { /** День оплаты, если её вносят прошлым числом. */ date?: string },
+) {
+  if (a.cancelledAt) fail("Запись отменена");
+  if (a.status !== "visited") fail("Сначала отметьте, что пациент пришёл");
+  checkMoney(p.amount);
+  if (date !== undefined) checkPast(date, "Дата оплаты");
+  await must(ctx.db.get(p.staffId), "Сотрудник не найден");
+  if (p.amount > (await appointmentMoney(ctx, a)).left) fail("Сумма больше остатка к оплате");
+  return await ctx.db.insert("payments", {
+    ...p,
+    comment: p.comment?.trim() || undefined,
+    appointmentId: a._id,
+    patientId: a.patientId,
+    doctorId: a.doctorId,
+    serviceId: a.serviceId,
+    paidAt: momentAt(date),
+  });
+}
+
 /** Пересчёт показателей пациента из первичных данных после любого изменения. */
 export async function recomputePatient(ctx: MutationCtx, patientId: Id<"patients">) {
-  const [appts, payments, refunds] = await Promise.all([
+  const [appts, payments, allRefunds, incomes] = await Promise.all([
     ctx.db
       .query("appointments")
       .withIndex("by_patient", (q) => q.eq("patientId", patientId))
@@ -139,7 +192,10 @@ export async function recomputePatient(ctx: MutationCtx, patientId: Id<"patients
       .query("refunds")
       .withIndex("by_patient", (q) => q.eq("patientId", patientId))
       .collect(),
+    patientIncomes(ctx, patientId),
   ]);
+  const live = new Set(incomes.map((r) => r._id));
+  const refunds = allRefunds.filter((r) => !r.incomeId || live.has(r.incomeId));
   const active = appts.filter((a) => !a.cancelledAt);
   const visited = active.filter((a) => a.status === "visited");
   const last = (rows: Doc<"appointments">[]) => rows.map((a) => a.date).sort().at(-1);
@@ -152,7 +208,7 @@ export async function recomputePatient(ctx: MutationCtx, patientId: Id<"patients
       lastVisit: last(visited),
       lastNoShow: last(active.filter((a) => a.status === "noshow")),
       rendered: rendered.reduce((s, a) => s + a.price, 0),
-      paid: sum(payments) - sum(refunds),
+      paid: sum(payments) - sum(refunds) + sum(incomes),
       debt: rendered.reduce(
         (s, a) => s + Math.max(0, a.price - (paidBy.get(a._id) ?? 0) + (backBy.get(a._id) ?? 0)),
         0,

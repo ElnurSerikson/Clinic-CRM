@@ -389,7 +389,7 @@ export const analytics = query({
     const month = (ts: number) => clinicNow(ts).date.slice(0, 7);
     const revenueOf = (test: (p: { at: number; appointmentId: string }) => boolean) =>
       sum(money.payments.filter((p) => test({ at: p.paidAt, appointmentId: p.appointmentId }))) -
-      sum(money.refunds.filter((r) => test({ at: r.refundedAt, appointmentId: r.appointmentId })));
+      sum(money.refunds.filter((r) => test({ at: r.refundedAt, appointmentId: r.appointmentId! })));
 
     const serviceOfPayment = new Map<Id<"payments">, Id<"services">>();
     for (const p of money.payments) serviceOfPayment.set(p._id, p.serviceId);
@@ -401,7 +401,7 @@ export const analytics = query({
     for (const a of visited) cell(a.serviceId).visits++;
     for (const p of money.payments) cell(p.serviceId).revenue += p.amount;
     for (const r of money.refunds) {
-      const s = serviceOfPayment.get(r.paymentId) ?? (await ctx.db.get(r.paymentId))!.serviceId;
+      const s = serviceOfPayment.get(r.paymentId!) ?? (await ctx.db.get(r.paymentId!))!.serviceId;
       cell(s).revenue -= r.amount;
     }
     const people = new Map(

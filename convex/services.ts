@@ -150,9 +150,9 @@ export const removeCategory = mutation({
 
 export async function freeName(
   ctx: MutationCtx,
-  table: "serviceCategories" | "expenseCategories",
+  table: "serviceCategories" | "expenseCategories" | "incomeCategories",
   raw: string,
-  id?: Id<"serviceCategories"> | Id<"expenseCategories">,
+  id?: Id<"serviceCategories"> | Id<"expenseCategories"> | Id<"incomeCategories">,
 ) {
   const name = raw.trim();
   if (!name) fail("Укажите название");
