@@ -21,7 +21,7 @@ import { PageHead } from "../ui/toolbar";
 import { Options, Select } from "../ui/select";
 import { toast } from "../ui/toast";
 import { TimeInput } from "../ui/time-picker";
-import { Avatar, Btn, Card, Cell, Empty, Fact, Field, IconBtn, Input, Kpi, Line, Loading, NoteRow, Row, Segmented, Table, Tabs, Tag, cx } from "../ui/ui";
+import { Avatar, Btn, Card, Cell, Empty, Fact, Field, IconBtn, Input, Kpi, Line, Loading, NoteRow, Row, Table, Tabs, Tag, cx } from "../ui/ui";
 import { AppointmentDrawer, type Target } from "./appointment-drawer";
 import { BookingsDialog, leavingText, type Booking } from "./bookings-dialog";
 import { checkDoctor, DoctorFields, fromDoctor, toDoctor, type DoctorDraft } from "./doctor-fields";
@@ -220,7 +220,14 @@ const Conflicts = ({ back = "Вернуться", ...p }: { list: Booking[]; bus
 function Exceptions({ d, today }: { d: D; today: string }) {
   const [adding, setAdding] = useState(false);
   const remove = useMutation(api.doctors.removeException);
+  const add = useMutation(api.doctors.addException);
   const { busy, run } = useAction();
+  /** Вопроса нет: ошибку отменяют кнопкой в сообщении, как у документов и услуг. */
+  const drop = ({ _id, _creationTime, ...e }: D["exceptions"][number]) =>
+    run(async () => {
+      await remove({ id: _id });
+      toast("Исключение удалено", "ok", { label: "Отменить", onClick: () => void run(() => add({ ...e, force: true })) });
+    });
   return (
     <>
       <Card title="Исключения" action={<Btn sm icon={Plus} className="max-sm:px-3" onClick={() => setAdding(true)}>Добавить</Btn>}>
@@ -237,7 +244,7 @@ function Exceptions({ d, today }: { d: D; today: string }) {
                 }
                 removeLabel="Удалить исключение"
                 disabled={busy}
-                onRemove={() => run(() => remove({ id: e._id }), "Исключение удалено")}
+                onRemove={() => drop(e)}
               >
                 {dateShort(e.dateFrom)}
                 {e.dateTo !== e.dateFrom && ` – ${dateShort(e.dateTo)}`}
@@ -263,6 +270,12 @@ const checkWeek = (week: WorkDay[]) =>
       : "";
 
 const LUNCH = { start: 780, end: 840 };
+/** Новый перерыв — обед, а если он занят или день короче, первый свободный час внутри рабочего дня. */
+const newBreak = (w: WorkDay) => {
+  const starts = [LUNCH.start, ...Array.from({ length: 24 }, (_, i) => w.start + (i + 1) * 60)];
+  const start = starts.find((x) => x > w.start && x + 60 < w.end && !w.breaks.some((b) => x < b.end && b.start < x + 60));
+  return start === undefined ? LUNCH : { start, end: start + 60 };
+};
 
 /** Два времени через тире. Иконки часов скрыты: список открывается нажатием на само поле. */
 function Hours({ label, start, end, onChange }: { label: string; start: number; end: number; onChange: (p: { start?: number; end?: number }) => void }) {
@@ -307,7 +320,7 @@ function WeekCard({ d }: { d: D }) {
               icon={Plus}
               className={cx("size-9 @min-[620px]:size-8", className)}
               label={`${name}: добавить перерыв`}
-              onClick={() => w && patch(day, { breaks: [...w.breaks, LUNCH] })}
+              onClick={() => w && patch(day, { breaks: [...w.breaks, newBreak(w)].sort((a, b) => a.start - b.start) })}
             />
           );
           return (
@@ -582,22 +595,21 @@ function PatientLists({ d, data }: { d: D; data: FunctionReturnType<typeof api.d
             ))}
           </ul>
         ) : (
-          <Table head={["ФИО", "Телефон", ["Визиты", "right"], "Последний визит"]} min={0} tight>
+          <Table head={["ФИО", "Телефон", "Визиты", "Последний визит"]} min={0} tight>
             {people.here.map((p) => (
               <Row key={p._id} onClick={open(p._id)}>
-                <Cell className={FILL}>
+                {/* Колонки стоят сразу за именем, свободное место остаётся справа. В тесноте его нет, тогда переносится имя. */}
+                <Cell className={cx(FILL, "@min-[700px]:w-auto")}>
                   <span className="flex items-center gap-3">
                     <Avatar name={p.name} src={p.photo} size="size-9 text-xs" />
-                    <Link to={`/patients/${p._id}`} className="line-clamp-2" onClick={(e) => e.stopPropagation()}>
+                    <Link to={`/patients/${p._id}`} className="line-clamp-2 @min-[700px]:whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                       {p.name}
                     </Link>
                   </span>
                 </Cell>
                 <Cell className={cx(LINE, "num")}>{phone(p.phone)}</Cell>
-                <Cell right className={LINE}>
-                  {p.visits}
-                </Cell>
-                <Cell className={cx(LINE, "num")}>{dateShort(p.last)}</Cell>
+                <Cell className={cx(LINE, "num")}>{p.visits}</Cell>
+                <Cell className={cx(LINE, "num @min-[700px]:w-full")}>{dateShort(p.last)}</Cell>
               </Row>
             ))}
           </Table>
@@ -625,13 +637,12 @@ function PatientLists({ d, data }: { d: D; data: FunctionReturnType<typeof api.d
 /* ---------- Аналитика ---------- */
 
 function Analytics({ d, today }: { d: D; today: string }) {
-  const [months, setMonths] = useState<"3" | "6" | "12">("6");
-  const [openName, setOpen] = useState<string | null>(null);
-  const data = useLast(useQuery(api.doctors.analytics, { id: d._id, today, months: Number(months) }));
+  const [openId, setOpen] = useState<string | null>(null);
+  const data = useLast(useQuery(api.doctors.analytics, { id: d._id, today }));
   if (!data) return <Loading />;
   const label = (m: string) => month(m);
-  const service = data.services.find((s) => s.name === openName);
-  const byMonth = (title: string, unit: string, key: "visits" | "revenue" | "load") => (
+  const service = data.services.find((s) => s._id === openId);
+  const byMonth = (title: string, unit: string, key: "visits" | "revenue") => (
     <ExportBtn
       name={`${fullName(d)}, ${title}`}
       head={["Месяц", unit]}
@@ -640,18 +651,15 @@ function Analytics({ d, today }: { d: D; today: string }) {
   );
   return (
     <>
-      <div className="self-start justify-self-start">
-        <Segmented label="Период" options={{ "3": "3 месяца", "6": "6 месяцев", "12": "Год" }} value={months} onChange={setMonths} />
-      </div>
-      {/* Деньги и визиты двумя рядами на всю ширину, как у пациента. */}
+      {/* Похожие показатели стоят там же, где у пациента: поступившие деньги, средний чек, визиты. */}
       <div className="grid gap-4 @min-[360px]:grid-cols-2 @min-[360px]:@max-[540px]:*:first:col-span-2 @min-[540px]:grid-cols-3">
         <Kpi label="Выручка">{money(data.revenue)}</Kpi>
         <Kpi label="Средний чек">{money(data.averageCheck)}</Kpi>
         <Kpi label="Загруженность">{data.load}%</Kpi>
       </div>
       <div className="grid gap-4 @min-[360px]:grid-cols-2">
-        <Kpi label="Пациенты">{data.patients}</Kpi>
         <Kpi label="Визиты">{data.visits}</Kpi>
+        <Kpi label="Пациенты">{data.patients}</Kpi>
       </div>
       <div className="grid gap-4 @min-[700px]:grid-cols-2">
         <Card title="Посещения" action={byMonth("посещения по месяцам", "Визиты", "visits")}>
@@ -661,14 +669,11 @@ function Analytics({ d, today }: { d: D; today: string }) {
           <Columns format={money} data={data.byMonth.map((m) => ({ label: label(m.month), value: m.revenue }))} />
         </Card>
       </div>
-      <Card title="Загруженность" action={byMonth("загруженность по месяцам", "Загруженность, %", "load")}>
-        <Columns max={100} format={(n) => `${n}%`} data={data.byMonth.map((m) => ({ label: label(m.month), value: m.load }))} />
-      </Card>
       <Card
         title="Оказанные услуги"
         action={<ExportBtn name={`${fullName(d)}, оказанные услуги`} head={["Услуга", "Количество", "Выручка, ₸", "Последний визит"]} rows={data.services.map((s) => [s.name, s.visits, s.revenue, s.times[0] && stamp(s.times[0].date)])} />}
       >
-        <ServiceSums rows={data.services.map((s) => ({ name: s.name, count: s.visits, sum: s.revenue, last: s.times[0]?.date }))} sum="Выручка" onOpen={setOpen} />
+        <ServiceSums rows={data.services.map((s) => ({ id: s._id, name: s.name, count: s.visits, sum: s.revenue, last: s.times[0]?.date }))} sum="Выручка" onOpen={setOpen} />
       </Card>
       {service && (
         <ServiceDrawer name={service.name} count={service.visits} countLabel="Оказана" times={service.times.map((v) => ({ ...v, who: v.patient }))} onClose={() => setOpen(null)}>

@@ -14,7 +14,7 @@ import { BulkBar, Check44, Pagination, RowActions, usePageSize, useSelection, ty
 import { Chips, Filters, PageHead, SearchBox, Sort, sortBy, type SortOption } from "../ui/toolbar";
 import { Options, Select } from "../ui/select";
 import { toast } from "../ui/toast";
-import { Avatar, Btn, Card, Cell, Empty, Field, Loading, Row, Table, cx } from "../ui/ui";
+import { Avatar, Btn, Card, Cell, Empty, Field, Loading, Row, Table, cx, HUG_TEXT } from "../ui/ui";
 import { AppointmentDrawer, type Target } from "./appointment-drawer";
 import { PatientCreate } from "./patient-create";
 
@@ -46,7 +46,7 @@ let kept: typeof START | null = null;
 
 /** Второстепенные колонки: видны, когда таблице хватает ширины. */
 const MID = "hidden @min-[720px]:table-cell";
-const WIDE = "hidden whitespace-nowrap @min-[1000px]:table-cell";
+const WIDE = "hidden whitespace-nowrap @min-[1100px]:table-cell";
 
 export function PatientsPage() {
   const { date: today, minute } = useNow();
@@ -300,14 +300,15 @@ export function PatientsPage() {
               <div className="@container">
                 <Table
                   min={0}
+                  hug={880}
                   tail
                   lead={<Check44 label="Выбрать всех на странице" checked={sel.page.checked} some={sel.page.some} onChange={sel.page.toggle} className="h-7" />}
                   head={[
                     ["ФИО", "left", "pl-1"],
                     ["Дата рождения", "left", WIDE],
                     "Телефон",
-                    ["Оплачено", "right"],
-                    ["Визиты", "right", WIDE],
+                    "Оплачено",
+                    ["Визиты", "left", WIDE],
                     ["Последний визит", "left", MID],
                   ]}
                 >
@@ -318,7 +319,7 @@ export function PatientsPage() {
                       <Cell className="h-[60px] pl-1">
                         <span className="flex items-center gap-3">
                           <Avatar name={p.name} src={p.photo} size="size-9 text-xs" />
-                          <span>
+                          <span className={HUG_TEXT}>
                             {link(p)}
                             {debt(p)}
                           </span>
@@ -326,12 +327,10 @@ export function PatientsPage() {
                       </Cell>
                       <Cell className={WIDE}>{dateShort(p.birthDate)}</Cell>
                       <Cell className="num whitespace-nowrap">{phone(p.phone)}</Cell>
-                      <Cell right>{money(p.paid)}</Cell>
-                      <Cell right className={WIDE}>
-                        {p.visits}
-                      </Cell>
+                      <Cell className="num whitespace-nowrap">{money(p.paid)}</Cell>
+                      <Cell className={cx("num", WIDE)}>{p.visits}</Cell>
                       <Cell className={cx("whitespace-nowrap", MID)}>{dateShort(p.lastVisit)}</Cell>
-                      <Cell className="w-px py-1 pr-2 pl-0">
+                      <Cell tail className="w-px py-1 pr-2 pl-0">
                         <RowActions name={p.name} actions={actions(p)} />
                       </Cell>
                     </Row>

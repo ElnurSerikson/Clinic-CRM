@@ -14,7 +14,7 @@ import { Chips, Filters, PageHead, SearchBox, Sort, sortBy, type SortOption } fr
 import { DurationSelect } from "../ui/duration-select";
 import { Options, Select } from "../ui/select";
 import { toast } from "../ui/toast";
-import { Area, Btn, Card, Cell, Empty, Field, Input, Loading, MoneyInput, Row, Table, Tag, Toggle, cx } from "../ui/ui";
+import { Area, Btn, Card, Cell, Empty, Field, Input, Loading, MoneyInput, Row, Table, Tag, Toggle, cx, HUG_TEXT } from "../ui/ui";
 import { CategoriesDrawer } from "./categories";
 
 type S = FunctionReturnType<typeof api.services.list>[number];
@@ -199,28 +199,27 @@ export function ServicesPage() {
               <div className="@container">
                 <Table
                   min={0}
+                  hug={880}
                   tail
                   lead={<Check44 label="Выбрать все на странице" checked={sel.page.checked} some={sel.page.some} onChange={sel.page.toggle} className="h-7" />}
-                  head={[["Услуга", "left", "pl-1"], "Категория", ["Стоимость", "right"], "Время", ["Врачей", "right", MID]]}
+                  head={[["Услуга", "left", "pl-1"], "Категория", "Стоимость", "Время", ["Врачей", "left", MID]]}
                 >
                   {rowsHere.map((s) => (
                     <Row key={s._id} on={sel.has(s._id)} onClick={() => setOpen(s)}>
                       <Cell className="w-px p-0">{check(s)}</Cell>
                       <Cell className="h-[60px] py-1 pl-1">
                         <span className="flex flex-wrap items-center gap-x-2 leading-snug">
-                          <button type="button" className="text-left font-medium">
+                          <button type="button" className={cx("text-left font-medium", HUG_TEXT)}>
                             {s.name}
                           </button>
                           {!s.active && <Tag>Неактивна</Tag>}
                         </span>
                       </Cell>
                       <Cell>{s.category}</Cell>
-                      <Cell right>{money(s.price)}</Cell>
+                      <Cell className="num whitespace-nowrap">{money(s.price)}</Cell>
                       <Cell className="whitespace-nowrap">{duration(s.duration)}</Cell>
-                      <Cell right className={MID}>
-                        {s.doctorIds.length}
-                      </Cell>
-                      <Cell className="w-px py-1 pr-2 pl-0">
+                      <Cell className={cx("num", MID)}>{s.doctorIds.length}</Cell>
+                      <Cell tail className="w-px py-1 pr-2 pl-0">
                         <RowActions name={s.name} actions={actions(s)} />
                       </Cell>
                     </Row>

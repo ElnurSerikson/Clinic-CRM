@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useSearchParams } from "react-router";
 import { api } from "../../convex/_generated/api";
 import { addDays, isDate } from "../../convex/lib/schedule";
-import { soonest } from "../lib/format";
+import { NO_SPEC, soonest } from "../lib/format";
 import { useLast, useNow } from "../lib/hooks";
 import { DateChip } from "../ui/date-picker";
 import { PageHead } from "../ui/toolbar";
@@ -68,7 +68,7 @@ export function SchedulePage() {
                   <Avatar name={d.name} src={d.photo} size="size-9 text-xs" />
                   <div className="min-w-0">
                     <b className="block truncate font-medium">{d.name}</b>
-                    <span className="block truncate text-[12.5px] text-mut">{d.specialization}</span>
+                    <span className="block truncate text-[12.5px] text-mut">{d.specialization || NO_SPEC}</span>
                   </div>
                 </div>
               ),

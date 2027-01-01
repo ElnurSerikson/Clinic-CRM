@@ -154,7 +154,6 @@ export const save = mutation({
       practiceSince: raw.practiceSince,
       hiredAt: raw.hiredAt || undefined,
     };
-    if (!d.specialization) fail("Укажите специализацию");
     const year = Number(clinicNow(Date.now()).date.slice(0, 4));
     if (
       d.practiceSince !== undefined &&
@@ -167,7 +166,7 @@ export const save = mutation({
       .query("staff")
       .withIndex("by_doctor", (q) => q.eq("doctorId", doctorId))
       .unique();
-    const entry = { name: fullName(d), role: d.specialization, doctorId };
+    const entry = { name: fullName(d), role: d.specialization || "Врач", doctorId };
     if (staff) await ctx.db.patch(staff._id, entry);
     else await ctx.db.insert("staff", entry);
     return doctorId;
@@ -357,26 +356,32 @@ export const patients = query({
   },
 });
 
-/** Показатели за последние N месяцев, включая текущий. */
+/** С этой даты заведомо начинается любая история. */
+const EVER = "2000-01-01";
+/** Сколько месяцев на графиках, включая текущий. */
+const CHART_MONTHS = 6;
+
+/** Показатели и услуги — за всю историю врача, по месяцам — за последние полгода. */
 export const analytics = query({
-  args: { id: v.id("doctors"), today: v.string(), months: v.number() },
-  handler: async (ctx, { id, today, months }) => {
+  args: { id: v.id("doctors"), today: v.string() },
+  handler: async (ctx, { id, today }) => {
     const d = await must(ctx.db.get(id), "Врач не найден");
-    const count = Math.min(12, Math.max(1, Math.round(months)));
-    const keys = Array.from({ length: count }, (_, i) => {
+    const keys = Array.from({ length: CHART_MONTHS }, (_, i) => {
       const x = new Date(today.slice(0, 7) + "-01T00:00:00Z");
-      x.setUTCMonth(x.getUTCMonth() - (count - 1 - i));
+      x.setUTCMonth(x.getUTCMonth() - (CHART_MONTHS - 1 - i));
       return x.toISOString().slice(0, 7);
     });
-    const from = keys[0] + "-01";
     const [ex, appts, money, services] = await Promise.all([
       loadExceptions(ctx, id),
-      apptsBetween(ctx, id, from, today),
-      moneyBetween(ctx, id, from, today),
+      apptsBetween(ctx, id, EVER, today),
+      moneyBetween(ctx, id, EVER, today),
       ctx.db.query("services").collect(),
     ]);
-    const days = new Map<string, string[]>(keys.map((k) => [k, []]));
-    for (let x = from; x <= today; x = addDays(x, 1)) days.get(x.slice(0, 7))!.push(x);
+    const daysFrom = (from: string) => {
+      const list: string[] = [];
+      for (let x = from; x <= today; x = addDays(x, 1)) list.push(x);
+      return list;
+    };
     const visited = appts.filter((a) => a.status === "visited");
     const month = (ts: number) => clinicNow(ts).date.slice(0, 7);
     const revenueOf = (test: (p: { at: number; appointmentId: string }) => boolean) =>
@@ -406,19 +411,19 @@ export const analytics = query({
       visits: visited.length,
       revenue,
       averageCheck: paidVisits ? Math.round(revenue / paidVisits) : 0,
-      load: load(d, ex, appts, [...days.values()].flat()),
+      // Считаем с первой записи: до неё врач в CRM ещё не работал. Записи идут по возрастанию даты.
+      load: appts.length ? load(d, ex, appts, daysFrom(appts[0].date)) : 0,
       byMonth: keys.map((k) => ({
         month: k,
         visits: visited.filter((a) => a.date.startsWith(k)).length,
         revenue: revenueOf((p) => month(p.at) === k),
-        load: load(d, ex, appts, days.get(k)!),
       })),
       services: [...structure]
         .map(([sid, x]) => ({
           _id: sid,
           name: services.find((s) => s._id === sid)?.name ?? "—",
           ...x,
-          // Визиты за период, последний первым.
+          // Последний визит первым.
           times: visited
             .filter((a) => a.serviceId === sid)
             .sort((a, b) => b.date.localeCompare(a.date) || b.start - a.start)

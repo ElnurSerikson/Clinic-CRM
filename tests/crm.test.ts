@@ -177,12 +177,36 @@ describe("запись", () => {
       const id = await t.mutation(api.appointments.create, booking({ start }));
       if (done) await t.run((ctx) => ctx.db.patch(id, visited));
     }
-    const { services } = await t.query(api.doctors.analytics, { id: doctorId, today, months: 3 });
+    const { services } = await t.query(api.doctors.analytics, { id: doctorId, today });
     expect(services).toMatchObject([{ name: "Консультация", visits: 2, revenue: 0 }]);
     expect(services[0].times).toMatchObject([
       { start: 660, price: 20000, patient: "Тестов Пациент1" },
       { start: 600, price: 20000, patient: "Тестов Пациент1" },
     ]);
+  });
+  test("показатели врача за всю историю, графики за последние 6 месяцев", async () => {
+    const old = addDays(today, -400);
+    for (const date of [old, addDays(today, -1)]) {
+      const id = await t.mutation(api.appointments.create, booking());
+      await t.run((ctx) => ctx.db.patch(id, { ...visited, date }));
+      await t.run((ctx) =>
+        ctx.db.insert("payments", { appointmentId: id, patientId, doctorId, serviceId, amount: 20000, method: "card", staffId, paidAt: Date.parse(date + "T06:00:00Z") }),
+      );
+    }
+    const a = await t.query(api.doctors.analytics, { id: doctorId, today });
+    expect(a).toMatchObject({ visits: 2, patients: 1, revenue: 40000, averageCheck: 20000 });
+    expect(a.services).toMatchObject([{ visits: 2, revenue: 40000 }]);
+    expect(a.byMonth).toHaveLength(6);
+    expect(a.byMonth.reduce((s, m) => s + m.visits, 0)).toBe(1);
+    expect(a.byMonth.reduce((s, m) => s + m.revenue, 0)).toBe(20000);
+  });
+  test("врача добавляют без специальности и заполняют её позже", async () => {
+    const who = { lastName: "Новый", firstName: "Врач", phone: "+7 700 000 00 09", active: true };
+    const id = await t.mutation(api.doctors.save, { ...who, specialization: "" });
+    const role = () => t.run(async (ctx) => (await ctx.db.query("staff").withIndex("by_doctor", (q) => q.eq("doctorId", id)).unique())!.role);
+    expect(await role()).toBe("Врач");
+    await t.mutation(api.doctors.save, { id, ...who, specialization: "Хирург" });
+    expect(await role()).toBe("Хирург");
   });
   test("неактивного врача нет в расписании, даже если у него есть записи", async () => {
     await t.mutation(api.appointments.create, booking());

@@ -4,9 +4,9 @@ import { cx, Empty } from "./ui";
 type Point = { label: string; value: number };
 
 /** Столбцы по периодам: одна серия, один тон, подсказка при наведении и таблица для скринридера. */
-export function Columns({ data, format, max }: { data: Point[]; format: (n: number) => string; max?: number }) {
+export function Columns({ data, format }: { data: Point[]; format: (n: number) => string }) {
   const id = useId();
-  const top = max ?? Math.max(...data.map((d) => d.value), 0);
+  const top = Math.max(...data.map((d) => d.value), 0);
   if (!data.some((d) => d.value)) return <Empty title="Данных нет" />;
   const peak = data.findIndex((d) => d.value === Math.max(...data.map((x) => x.value)));
   return (

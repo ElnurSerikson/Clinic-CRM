@@ -196,6 +196,7 @@ function MedCard({ p, today }: { p: Patient; today: string }) {
           <Empty title="Записей нет" />
         )}
       </Card>
+      <PatientDocuments id={p._id} />
       <Card title="Назначения" action={add("prescription")}>
         {!data ? (
           <Loading rows={2} />
@@ -218,7 +219,6 @@ function MedCard({ p, today }: { p: Patient; today: string }) {
           <Empty title="Назначений нет" />
         )}
       </Card>
-      <PatientDocuments id={p._id} />
       {open?.kind === "note" && <NoteForm id={p._id} note={data?.notes.find((n) => n._id === open.id)} today={today} onClose={close} />}
       {open?.kind === "prescription" && (
         <PrescriptionForm id={p._id} item={data?.prescriptions.find((n) => n._id === open.id)} today={today} onClose={close} />
@@ -564,17 +564,17 @@ function Analytics({ p, visits, today }: { p: Patient; visits: Visit[]; today: s
   );
   return (
     <>
-      {/* Деньги и визиты двумя рядами на всю ширину, без пустого места в конце. */}
+      {/* Двумя рядами на всю ширину. Похожие показатели стоят там же, где у врача: поступившие деньги, средний чек, визиты. */}
       <div className="grid gap-4 @min-[360px]:grid-cols-2 @min-[360px]:@max-[540px]:*:first:col-span-2 @min-[540px]:grid-cols-3">
-        <Kpi label="Стоимость услуг">{money(stats.rendered)}</Kpi>
         <Kpi label="Оплачено">{money(stats.paid)}</Kpi>
+        <Kpi label="Средний чек">{money(paidVisits ? Math.round(stats.paid / paidVisits) : 0)}</Kpi>
         <Kpi label="Задолженность" bad={stats.debt > 0}>
           {money(stats.debt)}
         </Kpi>
       </div>
       <div className="grid gap-4 @min-[360px]:grid-cols-2">
         <Kpi label="Визиты">{done.length}</Kpi>
-        <Kpi label="Средний чек">{money(paidVisits ? Math.round(stats.paid / paidVisits) : 0)}</Kpi>
+        <Kpi label="Стоимость услуг">{money(stats.rendered)}</Kpi>
       </div>
       <div className="grid gap-4 @min-[700px]:grid-cols-2">
         <Card title="Посещения" action={byMonth("посещения по месяцам", visitsBy, "Визиты")}>

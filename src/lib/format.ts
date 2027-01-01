@@ -108,3 +108,6 @@ export function maskDate(next: string, prev: string, atEnd: boolean) {
       .replace(/^(\d{2}|\d{1,2}\.\d{2})$/, "$1.");
   return out.slice(0, 10);
 }
+
+/** Вместо специальности врача, пока её не заполнили. */
+export const NO_SPEC = "Специальность не указана";

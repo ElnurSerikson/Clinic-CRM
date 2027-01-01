@@ -6,7 +6,7 @@ import { Link, useNavigate } from "react-router";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { plain } from "../../convex/lib/text";
-import { plural, soonest } from "../lib/format";
+import { NO_SPEC, plural, soonest } from "../lib/format";
 import { useAction, useLast, useNow } from "../lib/hooks";
 import { DateInput } from "../ui/date-picker";
 import { BulkBar, Check44, RowActions, useSelection, type RowAction } from "../ui/list-tools";
@@ -14,11 +14,10 @@ import { Drawer } from "../ui/overlay";
 import { Chips, Filters, PageHead, SearchBox, Sort, sortBy, type SortOption } from "../ui/toolbar";
 import { toast } from "../ui/toast";
 import { Options, Select } from "../ui/select";
-import { Avatar, Btn, Card, Empty, Field, Loading, Tag, Toggle } from "../ui/ui";
+import { Avatar, Btn, Card, Empty, Field, Loading, Tag } from "../ui/ui";
 import { AppointmentDrawer, type Target } from "./appointment-drawer";
 import { BookingsDialog, leavingText } from "./bookings-dialog";
-import { checkDoctor, DoctorFields, fromDoctor, toDoctor } from "./doctor-fields";
-import { PersonFields } from "./person-fields";
+import { checkPerson, emptyPerson, fromForm, PersonFields } from "./person-fields";
 
 type D = FunctionReturnType<typeof api.doctors.list>[number];
 const CHIPS = { all: "Все врачи", today: "Работают сегодня", free: "Есть свободные окна", inactive: "Неактивные" };
@@ -75,7 +74,7 @@ export function DoctorsPage() {
       (!f.status || (f.status === "on") === d.active),
   );
   const shown = sortBy(filtered.filter(inChip[chip]), SORT[sort]);
-  const specs = [...new Set(rows?.map((d) => d.specialization))].sort((a, b) => a.localeCompare(b, "ru"));
+  const specs = [...new Set(rows?.map((d) => d.specialization).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ru"));
 
   const ids = shown.map((d) => d._id);
   const sel = useSelection(ids, ids);
@@ -205,7 +204,7 @@ export function DoctorsPage() {
                       <span className="block truncate pr-7">{last}</span>
                       <span className="block truncate">{rest}</span>
                     </Link>
-                    <p className="mt-0.5 truncate leading-5 text-mut group-hover:text-tx2 group-data-on:text-tx2">{d.specialization}</p>
+                    <p className="mt-0.5 truncate leading-5 text-mut group-hover:text-tx2 group-data-on:text-tx2">{d.specialization || NO_SPEC}</p>
                     <div className="mt-2 flex flex-wrap gap-1.5 @min-[330px]:mt-3.5 [&>span]:px-2.5">
                       <Tag tone="soft">{d.serviceIds.length ? plural(d.serviceIds.length, "услуга", "услуги", "услуг") : "Нет услуг"}</Tag>
                       <Tag tone={d.active ? "on" : "soft"}>{d.active ? "Активен" : "Неактивен"}</Tag>
@@ -272,9 +271,9 @@ function Leaving({ d, onClose, onConfirm }: { d: D; onClose: () => void; onConfi
   return <BookingsDialog title="К врачу записаны пациенты" text={leavingText(list.length)} list={list} back="Отмена" confirm="Выключить врача" onConfirm={onConfirm} onClose={onClose} />;
 }
 
+/** Поля те же, что у нового пациента. Специальность, график и услуги заполняют на странице врача. */
 function DoctorForm({ onClose, onCreated }: { onClose: () => void; onCreated: (id: Id<"doctors">) => void }) {
-  const [f, setF] = useState(toDoctor());
-  const set = (p: Partial<typeof f>) => setF((x) => ({ ...x, ...p }));
+  const [form, set] = useState(emptyPerson);
   const save = useMutation(api.doctors.save);
   const { busy, run } = useAction();
   return (
@@ -297,15 +296,13 @@ function DoctorForm({ onClose, onCreated }: { onClose: () => void; onCreated: (i
         className="grid gap-3"
         onSubmit={async (e) => {
           e.preventDefault();
-          const problem = checkDoctor(f);
+          const problem = checkPerson(form, true);
           if (problem) return toast(problem, "bad");
-          const id = await run(() => save(fromDoctor(f)), "Врач добавлен");
+          const id = await run(() => save({ ...fromForm(form), specialization: "", active: true }), "Врач добавлен");
           if (id) onCreated(id);
         }}
       >
-        <PersonFields value={f.person} onChange={(person) => set({ person })} email />
-        <DoctorFields value={f} set={set} hint="По нему считается стаж" />
-        <Toggle label="Врач активен" hint="Виден в расписании и доступен для новых записей" checked={f.active} onChange={(active) => set({ active })} />
+        <PersonFields value={form} onChange={set} phoneRequired email />
       </form>
     </Drawer>
   );

@@ -317,6 +317,16 @@ export const Loading = ({ rows = 5 }: { rows?: number }) => (
 
 /** Таблица в стиле кита: строки-капсулы. Первая ячейка должна содержать ссылку или кнопку. */
 type Head = string | [text: string, align: "right" | "left", className?: string];
+/**
+ * Колонки стоят слева друг за другом, свободное место забирает последняя. Число — ширина секции, с которой всё
+ * помещается в одну строку; в секции уже колонки делят ширину сами, пустоты там нет.
+ */
+const HUG = {
+  880: "@min-[880px]:[&_:is(td,th)]:whitespace-nowrap @min-[880px]:[&_:is(td,th):nth-last-child(1_of_:not([data-tail]))]:w-full",
+  1200: "@min-[1200px]:[&_:is(td,th)]:whitespace-nowrap @min-[1200px]:[&_:is(td,th):nth-last-child(1_of_:not([data-tail]))]:w-full",
+};
+/** Длинное имя или название в таблице с hug: ширина по тексту, но не шире 280px, дальше перенос. */
+export const HUG_TEXT = "@min-[880px]:w-max @min-[880px]:max-w-[280px] @min-[880px]:whitespace-normal";
 /** lead — галочка «выбрать всё» в шапке, tail — справа есть колонка действий. */
 export function Table({
   head,
@@ -325,6 +335,7 @@ export function Table({
   lead,
   tail,
   tight,
+  hug,
 }: {
   head: Head[];
   children: ReactNode;
@@ -333,9 +344,10 @@ export function Table({
   tail?: boolean;
   /** В узкой секции поля ячеек меньше: место достаётся длинным названиям услуг. */
   tight?: boolean;
+  hug?: keyof typeof HUG;
 }) {
-  return (
-    <div className={cx("-mx-2 overflow-x-auto px-2", tight && "@max-[700px]:[&_:is(td,th)]:px-2")}>
+  const table = (
+    <div className={cx("-mx-2 overflow-x-auto px-2", hug && HUG[hug], tight && "@max-[700px]:[&_:is(td,th)]:px-2")}>
       <table className="w-full border-separate border-spacing-y-2" style={{ minWidth: min }}>
         <thead>
           <tr>
@@ -353,7 +365,7 @@ export function Table({
               );
             })}
             {tail && (
-              <th scope="col" className="w-px">
+              <th scope="col" data-tail className="w-px">
                 <span className="sr-only">Действия</span>
               </th>
             )}
@@ -363,14 +375,17 @@ export function Table({
       </table>
     </div>
   );
+  return hug ? <div className="@container">{table}</div> : table;
 }
 export const Row = ({ onClick, on, children }: { onClick?: () => void; on?: boolean; children: ReactNode }) => (
   <tr onClick={onClick} data-on={on || undefined} className={cx("group", onClick && "cursor-pointer")}>
     {children}
   </tr>
 );
-export const Cell = ({ right, className, children }: { right?: boolean; className?: string; children: ReactNode }) => (
+/** tail — ячейка с кнопками действий у правого края. */
+export const Cell = ({ right, tail, className, children }: { right?: boolean; tail?: boolean; className?: string; children: ReactNode }) => (
   <td
+    data-tail={tail || undefined}
     className={cx(
       "bg-soft px-3.5 py-2.5 transition first:rounded-l-in last:rounded-r-in group-hover:bg-hov group-data-on:bg-hov",
       right && "num text-right whitespace-nowrap",

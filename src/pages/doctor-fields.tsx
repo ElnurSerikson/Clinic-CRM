@@ -2,14 +2,14 @@ import type { ReactNode } from "react";
 import type { Doc } from "../../convex/_generated/dataModel";
 import { DateInput } from "../ui/date-picker";
 import { Field, Input } from "../ui/ui";
-import { checkPerson, emptyPerson, fromForm, toForm } from "./person-fields";
+import { checkPerson, fromForm, toForm } from "./person-fields";
 
-export const toDoctor = (d?: Doc<"doctors">) => ({
-  person: d ? toForm(d) : emptyPerson,
-  specialization: d?.specialization ?? "",
-  practiceSince: d?.practiceSince?.toString() ?? "",
-  hiredAt: d?.hiredAt ?? "",
-  active: d?.active ?? true,
+export const toDoctor = (d: Doc<"doctors">) => ({
+  person: toForm(d),
+  specialization: d.specialization,
+  practiceSince: d.practiceSince?.toString() ?? "",
+  hiredAt: d.hiredAt ?? "",
+  active: d.active,
 });
 export type DoctorDraft = ReturnType<typeof toDoctor>;
 
@@ -26,31 +26,28 @@ export function checkDoctor(f: DoctorDraft) {
   const year = Number(f.practiceSince);
   return (
     checkPerson(f.person) ||
-    (!f.specialization.trim() ? "Укажите специализацию" : "") ||
     (f.practiceSince && !(year > 1940 && year <= new Date().getFullYear()) ? "Проверьте год начала практики" : "")
   );
 }
 
-/** Рабочие поля врача: в форме нового врача и в его карточке. */
+/** Рабочие поля врача в его карточке. */
 export function DoctorFields({
   value: f,
   set,
   children,
-  hint,
 }: {
   value: DoctorDraft;
   set: (p: Partial<DoctorDraft>, when?: "pause") => void;
   /** Поле после специализации. */
   children?: ReactNode;
-  hint?: string;
 }) {
   return (
     <>
       <Field label="Специализация">
-        <Input required placeholder="Например, терапевт" value={f.specialization} onChange={(e) => set({ specialization: e.target.value }, "pause")} />
+        <Input placeholder="Например, терапевт" value={f.specialization} onChange={(e) => set({ specialization: e.target.value }, "pause")} />
       </Field>
       {children}
-      <Field label="Год начала практики" hint={hint}>
+      <Field label="Год начала практики">
         <Input
           inputMode="numeric"
           maxLength={4}

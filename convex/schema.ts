@@ -53,6 +53,7 @@ export const person = {
 };
 export const doctorFields = {
   ...person,
+  /** Пусто, пока не заполнили на странице врача: в форме нового врача её нет. */
   specialization: v.string(),
   /** Год начала практики: стаж считается от него и не устаревает. */
   practiceSince: v.optional(v.number()),

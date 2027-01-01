@@ -13,7 +13,7 @@ import { DateInput } from "../ui/date-picker";
 import { Drawer } from "../ui/overlay";
 import { Filters, PageHead, SearchBox } from "../ui/toolbar";
 import { Options, Select } from "../ui/select";
-import { Area, Btn, Card, Cell, Empty, Fact, Facts, Field, Group, Input, Loading, MoneyInput, Row, Table, Tabs } from "../ui/ui";
+import { Area, Btn, Card, Cell, Empty, Fact, Facts, Field, Group, Input, Loading, MoneyInput, Row, Table, Tabs, HUG_TEXT, cx } from "../ui/ui";
 import { CategoriesDrawer } from "./categories";
 
 const TABS = {
@@ -167,17 +167,19 @@ function IncomeTab({ range, dates }: TabProps) {
         {!rows ? (
           <Loading rows={8} />
         ) : shown.length ? (
-          <Table head={["Дата и время", "Пациент", "Услуга", "Врач", "Способ", ["Сумма", "right"]]} min={900}>
+          <Table head={["Дата и время", "Пациент", "Услуга", "Врач", "Способ", "Сумма"]} min={900} hug={1200}>
             {shown.map((r) => (
               <Row key={r._id} onClick={() => open(r._id)}>
                 <Cell className="num whitespace-nowrap">
                   <button type="button">{dateTime(r.at)}</button>
                 </Cell>
                 <Cell className="font-medium">{r.patient}</Cell>
-                <Cell>{r.service}</Cell>
+                <Cell>
+                  <span className={cx("block", HUG_TEXT)}>{r.service}</span>
+                </Cell>
                 <Cell>{r.doctor}</Cell>
                 <Cell>{METHOD[r.method]}</Cell>
-                <Cell right className={r.kind === "refund" ? "text-red-h" : undefined}>
+                <Cell className={cx("num whitespace-nowrap", r.kind === "refund" && "text-red-h")}>
                   {r.kind === "refund" && "Возврат "}
                   {money(r.amount)}
                 </Cell>
@@ -318,18 +320,18 @@ function ExpensesTab({ range, today, dates, action, onAction }: TabProps) {
         {!rows ? (
           <Loading />
         ) : shown.length ? (
-          <Table head={["Дата", "Наименование", "Категория", "Способ", ["Сумма", "right"]]}>
+          <Table head={["Дата", "Наименование", "Категория", "Способ", "Сумма"]} hug={880}>
             {shown.map((r) => (
               <Row key={r._id} onClick={() => open(r)}>
                 <Cell className="whitespace-nowrap">{dateShort(r.date)}</Cell>
                 <Cell>
-                  <button type="button" className="text-left font-medium">
+                  <button type="button" className={cx("text-left font-medium", HUG_TEXT)}>
                     {r.title}
                   </button>
                 </Cell>
                 <Cell>{r.category}</Cell>
                 <Cell>{OUT_METHOD[r.method]}</Cell>
-                <Cell right>{money(r.amount)}</Cell>
+                <Cell className="num whitespace-nowrap">{money(r.amount)}</Cell>
               </Row>
             ))}
           </Table>
@@ -480,7 +482,7 @@ function SalariesTab({ range, today, dates, action, onAction }: TabProps) {
         {!rows ? (
           <Loading />
         ) : shown.length ? (
-          <Table head={["Дата выплаты", "Сотрудник", "Период", "Способ", ["Сумма", "right"]]}>
+          <Table head={["Дата выплаты", "Сотрудник", "Период", "Способ", "Сумма"]} hug={880}>
             {shown.map((r) => (
               <Row key={r._id} onClick={() => open(r)}>
                 <Cell className="whitespace-nowrap">{dateShort(r.date)}</Cell>
@@ -494,7 +496,7 @@ function SalariesTab({ range, today, dates, action, onAction }: TabProps) {
                   {dateShort(r.periodFrom)} – {dateShort(r.periodTo)}
                 </Cell>
                 <Cell>{OUT_METHOD[r.method]}</Cell>
-                <Cell right>{money(r.amount)}</Cell>
+                <Cell className="num whitespace-nowrap">{money(r.amount)}</Cell>
               </Row>
             ))}
           </Table>

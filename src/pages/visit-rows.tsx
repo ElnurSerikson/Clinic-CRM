@@ -77,8 +77,8 @@ export function VisitTable<V extends VisitRow>({ rows, head, who, onOpen }: { ro
   );
 }
 
-/** Услуги с количеством и суммой: «Полученные» у пациента, «Оказанные» у врача. */
-export function ServiceSums({ rows, sum, onOpen }: { rows: { name: string; count: number; sum: number; last?: string }[]; sum: string; onOpen?: (name: string) => void }) {
+/** Услуги с количеством и суммой: «Полученные» у пациента, «Оказанные» у врача. id — когда у разных услуг может совпасть название. */
+export function ServiceSums({ rows, sum, onOpen }: { rows: { id?: string; name: string; count: number; sum: number; last?: string }[]; sum: string; onOpen?: (id: string) => void }) {
   const cards = !useMedia(ROWS);
   const dated = rows.some((s) => s.last);
   if (!rows.length) return <Empty title="Услуг нет" />;
@@ -86,14 +86,14 @@ export function ServiceSums({ rows, sum, onOpen }: { rows: { name: string; count
     return (
       <ul className="grid grid-cols-1 gap-2">
         {rows.map((s) => (
-          <Line key={s.name} title={s.name} note={plural(s.count, "раз", "раза", "раз") + (s.last ? ` · ${dateShort(s.last)}` : "")} right={money(s.sum)} onClick={onOpen && (() => onOpen(s.name))} />
+          <Line key={s.id ?? s.name} title={s.name} note={plural(s.count, "раз", "раза", "раз") + (s.last ? ` · ${dateShort(s.last)}` : "")} right={money(s.sum)} onClick={onOpen && (() => onOpen(s.id ?? s.name))} />
         ))}
       </ul>
     );
   return (
     <Table head={["Кол-во", sum, ...(dated ? ["Последний визит"] : []), "Услуга"]} min={0} tight>
       {rows.map((s) => (
-        <Row key={s.name} onClick={onOpen && (() => onOpen(s.name))}>
+        <Row key={s.id ?? s.name} onClick={onOpen && (() => onOpen(s.id ?? s.name))}>
           <Cell className={cx(LINE, "num")}>{onOpen ? <button type="button" aria-label={`${s.name}: подробнее`}>{s.count}</button> : s.count}</Cell>
           <Cell className={cx(LINE, "num")}>{money(s.sum)}</Cell>
           {dated && <Cell className={cx(LINE, "num")}>{dateShort(s.last)}</Cell>}
