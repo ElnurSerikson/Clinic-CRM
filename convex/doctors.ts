@@ -67,10 +67,13 @@ function load(d: Doc<"doctors">, ex: Exception[], appts: Doc<"appointments">[], 
 export const list = query({
   args: { today: v.string(), minute: v.number(), onDate: v.optional(v.string()) },
   handler: async (ctx, { today, minute, onDate }) => {
-    const [doctors, links] = await Promise.all([
+    const [doctors, allLinks, services] = await Promise.all([
       ctx.db.query("doctors").collect(),
       ctx.db.query("doctorServices").collect(),
+      ctx.db.query("services").collect(),
     ]);
+    const archived = new Set(services.filter((s) => s.archivedAt !== undefined).map((s) => s._id));
+    const links = allLinks.filter((l) => !archived.has(l.serviceId));
     const past = Array.from({ length: 30 }, (_, i) => addDays(today, i - 29));
     return Promise.all(
       doctors.map(async (d) => {

@@ -137,6 +137,8 @@ export function PatientsPage() {
           ? `Остались с предстоящей записью: ${waiting.length}`
           : "";
     if (!done.length) return left && toast(left, "bad");
+    // Иначе в архиве эти пациенты откроются уже выбранными.
+    sel.drop(done);
     const what = done.length === 1 ? list.find((p) => p._id === done[0])!.name : plural(done.length, "пациент", "пациента", "пациентов");
     toast(`${archived ? "В архиве" : "Возвращено из архива"}: ${what}${left && `. ${left}`}`, "ok", {
       label: "Отменить",

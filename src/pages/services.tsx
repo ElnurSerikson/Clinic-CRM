@@ -1,9 +1,10 @@
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { Ban, CircleCheck, FolderOpen, Pencil, Plus } from "lucide-react";
+import { Archive, ArchiveRestore, Ban, CircleCheck, FolderOpen, Pencil, Plus } from "lucide-react";
 import { useState } from "react";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
+import { plain } from "../../convex/lib/text";
 import { duration, money, plural } from "../lib/format";
 import { useAutosave } from "../lib/autosave";
 import { useAction, useMedia } from "../lib/hooks";
@@ -33,7 +34,7 @@ const SORT = {
   doctors: { label: "Больше врачей", by: (s) => s.doctorIds.length, desc: true },
 } satisfies Record<string, SortOption<S>>;
 const SORT0: keyof typeof SORT = "name";
-const NONE = { category: "", doctor: "", status: "", online: "" };
+const NONE = { category: "", doctor: "", status: "", online: "", archive: "" };
 /** Колонка видна, когда таблице хватает ширины. */
 const MID = "hidden @min-[720px]:table-cell";
 
@@ -51,12 +52,15 @@ export function ServicesPage() {
   const [at, setAt] = useState({ of: "", page: 1 });
   const [size, setSize] = usePageSize("services");
   const setActive = useMutation(api.services.setActive);
+  const setArchived = useMutation(api.services.setArchived);
   const { busy, run } = useAction();
   const cards = !useMedia("(min-width: 768px)");
 
+  const words = plain(q).split(/\s+/);
   const filtered = (rows ?? []).filter(
     (s) =>
-      s.name.toLowerCase().includes(q.trim().toLowerCase()) &&
+      s.archived === !!f.archive &&
+      words.every((w) => plain(s.name).includes(w)) &&
       (!f.category || s.categoryId === f.category) &&
       (!f.doctor || s.doctorIds.some((d) => d === f.doctor)) &&
       (!f.status || (f.status === "on") === s.active) &&
@@ -84,11 +88,25 @@ export function ServicesPage() {
         : `${word}о: ${plural(done.length, "услуга", "услуги", "услуг")}`;
     toast(what, "ok", { label: "Отменить", onClick: () => void run(() => setActive({ ids: done, active: !active })) });
   };
+  const move = async (list: S[], archived: boolean) => {
+    const done = await run(() => setArchived({ ids: list.map((s) => s._id), archived }));
+    if (!done?.length) return;
+    // Иначе в архиве эти услуги откроются уже выбранными.
+    sel.drop(done);
+    const what = done.length === 1 ? list.find((s) => s._id === done[0])!.name : plural(done.length, "услуга", "услуги", "услуг");
+    toast(`${archived ? "В архиве" : "Возвращено из архива"}: ${what}`, "ok", {
+      label: "Отменить",
+      onClick: () => void run(() => setArchived({ ids: done, archived: !archived })),
+    });
+  };
   const actions = (s: S): RowAction[] => [
     { label: "Изменить", icon: Pencil, onClick: () => setOpen(s) },
     s.active
-      ? { label: "Выключить", icon: Ban, onClick: () => turn([s], false) }
-      : { label: "Включить", icon: CircleCheck, onClick: () => turn([s], true) },
+      ? { label: "Выключить", icon: Ban, disabled: s.archived, onClick: () => turn([s], false) }
+      : { label: "Включить", icon: CircleCheck, disabled: s.archived, onClick: () => turn([s], true) },
+    s.archived
+      ? { label: "Вернуть из архива", icon: ArchiveRestore, onClick: () => move([s], false) }
+      : { label: "В архив", icon: Archive, onClick: () => move([s], true) },
   ];
   const check = (s: S) => <Check44 label={`Выбрать: ${s.name}`} checked={sel.has(s._id)} onChange={(on, shift) => sel.toggle(s._id, on, shift)} />;
 
@@ -132,6 +150,12 @@ export function ServicesPage() {
                     <Select value={f.online} onChange={(e) => set({ online: e.target.value })}>
                       <option value="">Все</option>
                       <Options of={{ on: "Доступно", off: "Недоступно" }} />
+                    </Select>
+                  </Field>
+                  <Field label="Архив">
+                    <Select value={f.archive} onChange={(e) => set({ archive: e.target.value })}>
+                      <option value="">Без архива</option>
+                      <Options of={{ yes: "Только архив" }} />
                     </Select>
                   </Field>
                 </>
@@ -208,11 +232,11 @@ export function ServicesPage() {
                     <Row key={s._id} on={sel.has(s._id)} onClick={() => setOpen(s)}>
                       <Cell className="w-px p-0">{check(s)}</Cell>
                       <Cell className="h-[60px] py-1 pl-1">
-                        <span className="flex flex-wrap items-center gap-x-2 leading-snug">
-                          <button type="button" className={cx("text-left font-medium", HUG_TEXT)}>
+                        <span className="flex flex-wrap items-center gap-x-2 leading-snug @min-[880px]:flex-nowrap">
+                          <button type="button" className={cx("text-left font-medium @min-[880px]:flex-none", HUG_TEXT)}>
                             {s.name}
                           </button>
-                          {!s.active && <Tag>Неактивна</Tag>}
+                          {!s.active && <Tag tone="ok">Неактивна</Tag>}
                         </span>
                       </Cell>
                       <Cell>{s.category}</Cell>
@@ -230,7 +254,7 @@ export function ServicesPage() {
             <Pagination page={page} size={size} total={shown.length} onPage={(n) => setAt({ of, page: n })} onSize={setSize} />
           </>
         ) : rows.length ? (
-          <Empty title="Ничего не нашли">
+          <Empty title={f.archive && !rows.some((s) => s.archived) ? "В архиве ничего нет" : "Ничего не нашли"}>
             <Btn
               variant="soft"
               onClick={() => {
@@ -247,16 +271,19 @@ export function ServicesPage() {
         )}
       </Card>
       <BulkBar count={sel.picked.length} total={shown.length} all="Выбрать все" onAll={sel.everything} onClear={sel.clear}>
-        {chosen.some((s) => !s.active) && (
+        {!f.archive && chosen.some((s) => !s.active) && (
           <Btn sm variant="white" icon={CircleCheck} disabled={busy} onClick={() => turn(chosen, true)}>
             Включить
           </Btn>
         )}
-        {chosen.some((s) => s.active) && (
+        {!f.archive && chosen.some((s) => s.active) && (
           <Btn sm variant="white" icon={Ban} disabled={busy} onClick={() => turn(chosen, false)}>
             Выключить
           </Btn>
         )}
+        <Btn sm variant="white" icon={f.archive ? ArchiveRestore : Archive} disabled={busy} onClick={() => move(chosen, !f.archive)}>
+          {f.archive ? "Вернуть" : "В архив"}
+        </Btn>
       </BulkBar>
       {open === "categories" && categories && (
         <CategoriesDrawer
@@ -311,9 +338,14 @@ function ServiceDrawer({
       auto={auto}
       footer={
         s ? undefined : (
-          <Btn type="submit" form="service" disabled={busy}>
-            Создать услугу
-          </Btn>
+          <>
+            <Btn variant="soft" onClick={onClose}>
+              Отмена
+            </Btn>
+            <Btn type="submit" form="service" disabled={busy}>
+              Добавить услугу
+            </Btn>
+          </>
         )
       }
     >
@@ -323,11 +355,14 @@ function ServiceDrawer({
         onSubmit={async (e) => {
           e.preventDefault();
           if (s) return void auto.flush();
-          if (await run(() => send(f), "Услуга создана")) onClose();
+          if (await run(() => send(f), "Услуга добавлена")) onClose();
         }}
       >
         <Field label="Название услуги">
           <Input required placeholder="Например, приём терапевта" value={f.name} onChange={(e) => set({ name: e.target.value }, "pause")} />
+        </Field>
+        <Field label="Описание">
+          <Area placeholder="Что входит в услугу и как к ней подготовиться" value={f.description} onChange={(e) => set({ description: e.target.value }, "pause")} />
         </Field>
         <Field label="Категория" hint={categories.length ? undefined : "Сначала создайте категорию кнопкой «Категории»"}>
           <Select required value={f.categoryId} onChange={(e) => set({ categoryId: e.target.value as Id<"serviceCategories"> })}>
@@ -358,9 +393,6 @@ function ServiceDrawer({
             onToggle={(id, on) => set({ doctorIds: on ? [...f.doctorIds, id] : f.doctorIds.filter((x) => x !== id) })}
           />
         </div>
-        <Field label="Описание">
-          <Area placeholder="Что входит в услугу и как к ней подготовиться" value={f.description} onChange={(e) => set({ description: e.target.value }, "pause")} />
-        </Field>
         <Toggle label="Услуга активна" hint="Доступна для новых записей" checked={f.active} onChange={(active) => set({ active })} />
         <Toggle label="Онлайн-бронирование" hint="Пациент может записаться сам через сайт" checked={f.online} onChange={(online) => set({ online })} />
       </form>

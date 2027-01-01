@@ -107,7 +107,11 @@ export default defineSchema({
   }).index("by_doctor", ["doctorId"]),
 
   serviceCategories: defineTable({ name: v.string() }),
-  services: defineTable(serviceFields).index("by_category", ["categoryId"]),
+  services: defineTable({
+    ...serviceFields,
+    /** Когда услугу убрали в архив. Записи, платежи и связи с врачами при этом остаются. */
+    archivedAt: v.optional(v.number()),
+  }).index("by_category", ["categoryId"]),
   doctorServices: defineTable({
     doctorId: v.id("doctors"),
     serviceId: v.id("services"),

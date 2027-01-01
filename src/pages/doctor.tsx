@@ -474,7 +474,7 @@ function Services({ d }: { d: D }) {
   const cards = !useMedia(ROWS);
   const [adding, setAdding] = useState(false);
   if (!all) return <Loading />;
-  const byName = [...all].sort((a, b) => a.name.localeCompare(b.name, "ru"));
+  const byName = all.filter((s) => !s.archived).sort((a, b) => a.name.localeCompare(b.name, "ru"));
   const mine = byName.filter((s) => d.serviceIds.includes(s._id));
   const link = (serviceId: Id<"services">, on: boolean) => run(() => setLink({ doctorId: d._id, serviceId, on }).then(() => true));
   /** Вопроса нет: ошибку отменяют кнопкой в сообщении. */
@@ -482,7 +482,7 @@ function Services({ d }: { d: D }) {
     if (await link(s._id, false)) toast(`Услуга убрана: ${s.name}`, "ok", { label: "Отменить", onClick: () => void link(s._id, true) });
   };
   const bin = (s: (typeof all)[number]) => <IconBtn icon={Trash2} className="size-9" label={`Убрать услугу: ${s.name}`} disabled={busy} onClick={() => remove(s)} />;
-  const off = (s: (typeof all)[number]) => !s.active && <Tag>Неактивна</Tag>;
+  const off = (s: (typeof all)[number]) => !s.active && <Tag tone="ok">Неактивна</Tag>;
   return (
     <>
       <Card title="Оказываемые услуги" action={<Btn sm icon={Plus} className="max-sm:px-3" onClick={() => setAdding(true)}>Добавить</Btn>}>
@@ -514,14 +514,12 @@ function Services({ d }: { d: D }) {
       </Card>
       {adding && (
         <Drawer title="Услуги врача" onClose={() => setAdding(false)}>
-          <div className="[&_.max-h-56]:max-h-none">
-            <Picker
-              placeholder="Начните вводить название"
-              items={byName.map((s) => ({ id: s._id, label: s.name, note: s.active ? `${money(s.price)} · ${duration(s.duration)}` : "Неактивна" }))}
-              selected={d.serviceIds}
-              onToggle={link}
-            />
-          </div>
+          <Picker
+            placeholder="Начните вводить название"
+            items={byName.map((s) => ({ id: s._id, label: s.name, note: s.active ? `${money(s.price)} · ${duration(s.duration)}` : "Неактивна" }))}
+            selected={d.serviceIds}
+            onToggle={link}
+          />
         </Drawer>
       )}
     </>

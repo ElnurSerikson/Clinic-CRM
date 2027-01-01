@@ -143,7 +143,7 @@ export function DoctorsPage() {
                   <Field label="Услуга">
                     <Select value={f.service} onChange={(e) => set({ service: e.target.value as typeof f.service })}>
                       <option value="">Все</option>
-                      {services?.map((x) => (
+                      {services?.filter((x) => !x.archived).map((x) => (
                         <option key={x._id} value={x._id}>
                           {x.name}
                         </option>

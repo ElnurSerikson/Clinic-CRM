@@ -33,6 +33,8 @@ export function useSelection<K extends string>(all: K[], page: K[]) {
     page: { checked: here > 0 && here === page.length, some: here > 0, toggle: (on: boolean) => mark(page, on) },
     everything: () => set(new Set(all)),
     clear: () => set(new Set()),
+    /** Снять выбор только с этих: остальные остаются отмеченными. */
+    drop: (keys: K[]) => mark(keys, false),
   };
 }
 

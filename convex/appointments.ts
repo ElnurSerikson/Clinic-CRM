@@ -93,7 +93,7 @@ export const options = query({
           .filter((l) => l.doctorId === d._id)
           .flatMap((l) => {
             const s = byId.get(l.serviceId);
-            return s?.active
+            return s?.active && s.archivedAt === undefined
               ? [{ _id: s._id, name: s.name, price: s.price, duration: s.duration }]
               : [];
           })
@@ -140,6 +140,7 @@ async function assertServiceFor(
   serviceId: Id<"services">,
 ) {
   const service = await must(ctx.db.get(serviceId), "Услуга не найдена");
+  if (service.archivedAt !== undefined) fail("Услуга в архиве и недоступна для записи");
   if (!service.active) fail("Услуга неактивна и недоступна для записи");
   const link = await ctx.db
     .query("doctorServices")

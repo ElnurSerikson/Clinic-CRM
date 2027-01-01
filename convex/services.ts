@@ -15,6 +15,7 @@ export const list = query({
     const names = new Map(categories.map((c) => [c._id, c.name]));
     return services.map((s) => ({
       ...s,
+      archived: s.archivedAt !== undefined,
       category: names.get(s.categoryId) ?? "—",
       doctorIds: links.filter((l) => l.serviceId === s._id).map((l) => l.doctorId),
     }));
@@ -74,6 +75,21 @@ export const setActive = mutation({
       const s = await ctx.db.get(id);
       if (!s || s.active === active) continue;
       await ctx.db.patch(id, { active });
+      done.push(id);
+    }
+    return done;
+  },
+});
+
+/** В архив или обратно. В архиве услуга не видна в каталоге и недоступна для новых записей, уже сделанные записи не меняются. */
+export const setArchived = mutation({
+  args: { ids: v.array(v.id("services")), archived: v.boolean() },
+  handler: async (ctx, { ids, archived }) => {
+    const done: Id<"services">[] = [];
+    for (const id of new Set(ids)) {
+      const s = await ctx.db.get(id);
+      if (!s || (s.archivedAt !== undefined) === archived) continue;
+      await ctx.db.patch(id, { archivedAt: archived ? Date.now() : undefined });
       done.push(id);
     }
     return done;

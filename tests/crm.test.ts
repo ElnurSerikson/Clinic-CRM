@@ -355,6 +355,17 @@ describe("справочники", () => {
     expect(await t.mutation(api.services.setActive, { ids: [_id], active: true })).toEqual([_id]);
     expect((await t.query(api.services.list)).find((s) => s._id === _id)).toMatchObject({ active: true, doctorIds: [doctorId] });
   });
+  test("услуга в архиве недоступна для записи, но сделанные записи и связь с врачом остаются", async () => {
+    const id = await t.mutation(api.appointments.create, booking());
+    expect(await t.mutation(api.services.setArchived, { ids: [serviceId, serviceId], archived: true })).toEqual([serviceId]);
+    expect((await t.query(api.services.list))[0]).toMatchObject({ archived: true, active: true, doctorIds: [doctorId] });
+    expect((await t.query(api.appointments.options))[0].services).toEqual([]);
+    expect((await t.query(api.doctors.list, { today, minute: 0 }))[0].serviceIds).toEqual([]);
+    expect((await t.query(api.appointments.get, { id }))!.serviceName).toBe("Консультация");
+    await expect(t.mutation(api.appointments.create, booking({ start: 660 }))).rejects.toThrow("в архиве");
+    expect(await t.mutation(api.services.setArchived, { ids: [serviceId], archived: false })).toEqual([serviceId]);
+    await t.mutation(api.appointments.create, booking({ start: 660 }));
+  });
   test("категория с услугами удаляется только с переназначением", async () => {
     await t.mutation(api.services.saveCategory, { name: "Диагностика" });
     const cats = await t.query(api.services.categories);

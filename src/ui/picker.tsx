@@ -1,7 +1,11 @@
 import { useState } from "react";
+import { plain } from "../../convex/lib/text";
 import { Input, cx } from "./ui";
 
-/** Список с поиском: для выбора нескольких элементов справочника. */
+/** С какой длины списка нужен поиск: короткий и так виден целиком. */
+const SEARCH_FROM = 10;
+
+/** Выбор нескольких элементов справочника. Виден весь список, своей прокрутки нет: крутится сам дровер. */
 export function Picker<Id extends string>({
   items,
   selected,
@@ -14,17 +18,16 @@ export function Picker<Id extends string>({
   placeholder: string;
 }) {
   const [q, set] = useState("");
-  const rows = items.filter((i) =>
-    `${i.label} ${i.note ?? ""}`.toLowerCase().includes(q.trim().toLowerCase()),
-  );
+  const words = plain(q).split(/\s+/);
+  const rows = items.filter((i) => words.every((w) => plain(`${i.label} ${i.note ?? ""}`).includes(w)));
   return (
     <div className="grid gap-2">
-      <Input placeholder={placeholder} aria-label={placeholder} value={q} onChange={(e) => set(e.target.value)} />
-      <div className="grid max-h-56 gap-1 overflow-y-auto">
+      {items.length > SEARCH_FROM && <Input placeholder={placeholder} aria-label={placeholder} value={q} onChange={(e) => set(e.target.value)} />}
+      <div className="grid gap-1.5">
         {rows.map((i) => {
           const on = selected.includes(i.id);
           return (
-            <label key={i.id} className={cx("flex min-h-10 items-center gap-3 rounded-xl px-3 py-1.5", on ? "bg-hov" : "hover:bg-hov")}>
+            <label key={i.id} className={cx("flex min-h-11 cursor-pointer items-center gap-3 rounded-xl px-3.5 py-1.5", on ? "bg-hov" : "bg-soft hover:bg-hov")}>
               <input
                 type="checkbox"
                 checked={on}

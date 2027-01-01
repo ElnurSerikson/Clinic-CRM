@@ -5,6 +5,7 @@ import { useAction } from "../lib/hooks";
 import { Drawer } from "../ui/overlay";
 import { SaveError, SaveStatus } from "../ui/save-status";
 import { Select } from "../ui/select";
+import { toast } from "../ui/toast";
 import { Actions, Btn, IconBtn, Input, Note } from "../ui/ui";
 
 /** Редактируемый справочник категорий: услуги и расходы. */
@@ -33,6 +34,9 @@ export function CategoriesDrawer<Id extends string>({
     const r = await run(() => onRemove(id, to));
     if (!r) return;
     setMove(r.used ? { id, used: r.used, to: "" } : null);
+    // Пустую категорию возвращает то же название. После переноса возвращать нечего: в ней уже ничего нет.
+    const name = items.find((c) => c._id === id)?.name;
+    if (!r.used && !to && name) toast(`Категория удалена: ${name}`, "ok", { label: "Отменить", onClick: () => void run(() => onSave(name)) });
   };
   return (
     <Drawer title={title} onClose={onClose}>
