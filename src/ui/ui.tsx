@@ -1,4 +1,4 @@
-import { X, type LucideIcon } from "lucide-react";
+import { Trash2, X, type LucideIcon } from "lucide-react";
 import type { ButtonHTMLAttributes, ComponentProps, ReactNode } from "react";
 import { twMerge } from "tailwind-merge";
 import { num } from "../lib/format";
@@ -457,3 +457,43 @@ export const ClearX = ({ onClick, label }: { onClick: () => void; label: string 
     <X className="size-4" />
   </button>
 );
+
+export const FileInput = ({ className, ...p }: Omit<ComponentProps<"input">, "type">) => (
+  <input type="file" {...p} className={cx("w-full min-w-0 rounded-fld bg-soft p-3 file:mr-3 file:rounded-full file:bg-white file:px-4 file:py-2", className)} />
+);
+
+/** Серая строка списка: название, под ним мелкие подробности, справа корзина. С href нажатие на строку открывает файл. */
+export function NoteRow({
+  title,
+  children,
+  href,
+  removeLabel,
+  disabled,
+  onRemove,
+}: {
+  title: ReactNode;
+  children: ReactNode;
+  href?: string;
+  removeLabel: string;
+  disabled?: boolean;
+  onRemove: () => void;
+}) {
+  const text = (
+    <>
+      <span className="block wrap-break-word">{title}</span>
+      <span className="block text-[12.5px] wrap-break-word text-mut">{children}</span>
+    </>
+  );
+  return (
+    <li className={cx("relative flex items-center gap-3 rounded-in bg-soft py-1.5 pr-2 pl-4", href && "transition hover:bg-hov")}>
+      {href ? (
+        <a href={href} target="_blank" rel="noreferrer" title="Открыть файл" className="min-w-0 flex-1 font-medium after:absolute after:inset-0 after:rounded-in [&>span+span]:font-normal">
+          {text}
+        </a>
+      ) : (
+        <span className="min-w-0 flex-1">{text}</span>
+      )}
+      <IconBtn icon={Trash2} className="relative z-1" label={removeLabel} disabled={disabled} onClick={onRemove} />
+    </li>
+  );
+}

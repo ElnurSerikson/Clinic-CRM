@@ -21,12 +21,13 @@ import { PageHead } from "../ui/toolbar";
 import { Options, Select } from "../ui/select";
 import { toast } from "../ui/toast";
 import { TimeInput } from "../ui/time-picker";
-import { Avatar, Btn, Card, Cell, Empty, Fact, Field, IconBtn, Input, Kpi, Line, Loading, Row, Segmented, Table, Tabs, Tag, cx } from "../ui/ui";
+import { Avatar, Btn, Card, Cell, Empty, Fact, Field, IconBtn, Input, Kpi, Line, Loading, NoteRow, Row, Segmented, Table, Tabs, Tag, cx } from "../ui/ui";
 import { AppointmentDrawer, type Target } from "./appointment-drawer";
 import { BookingsDialog, leavingText, type Booking } from "./bookings-dialog";
 import { checkDoctor, DoctorFields, fromDoctor, toDoctor, type DoctorDraft } from "./doctor-fields";
 import { fullName } from "../../convex/lib/model";
 import { DetailLayout } from "./detail-layout";
+import { DoctorDocuments } from "./documents";
 import { PersonCard } from "./person-card";
 import { PersonPhoto } from "./person-photo";
 import { BirthField, ContactFields, IinField, NameFields, SexField, type PersonForm } from "./person-fields";
@@ -41,6 +42,8 @@ const TABS = {
 };
 type Tab = keyof typeof TABS;
 const DAYS = ["Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье"];
+/** На самых узких телефонах полное название дня не помещается рядом с часами. */
+const SHORT = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
 
 const HEAD = { title: "Врачи", back: "/doctors" };
 
@@ -93,10 +96,17 @@ function Doctor({ d }: { d: D }) {
       tabs={<Tabs tabs={TABS} value={tab} onChange={(t) => setParams(t === "work" ? {} : { tab: t }, { replace: true })} />}
     >
       {tab === "work" && (
-        <>
-          <Work d={d} form={form(true)} />
-          <WorkHours d={d} today={today} />
-        </>
+        // Две равные половины, каждая своей высоты: списки снизу растут и не тянут за собой соседей. В тесноте — друг под другом.
+        <div className="grid grid-cols-1 items-start gap-4 @min-[760px]:grid-cols-2 *:@container *:grid *:min-w-0 *:gap-4">
+          <div>
+            <Work d={d} form={form(true)} />
+            <DoctorDocuments id={d._id} />
+          </div>
+          <div>
+            <WeekCard d={d} />
+            <Exceptions d={d} today={today} />
+          </div>
+        </div>
       )}
       {tab === "services" && <Services d={d} />}
       {tab === "patients" && <Patients d={d} />}
@@ -159,9 +169,8 @@ function Work({ d, form }: { d: D; form: Form }) {
   const [asking, ask] = useState(false);
   const { draft: f, set } = form;
   return (
-    <Card>
-      <div role="group" aria-label="Специальность" className="relative grid gap-3 @min-[480px]:grid-cols-2 @min-[760px]:grid-cols-4" onBlur={form.flush}>
-        <SaveStatus auto={form} className="absolute -top-[18px] right-0 text-xs" />
+    <Card title="Профессиональные данные" action={<SaveStatus auto={form} />}>
+      <div className="grid gap-3 @min-[380px]:grid-cols-2" onBlur={form.flush}>
         <DoctorFields value={f} set={set}>
           <Field label="Статус">
             <Select
@@ -208,37 +217,38 @@ const Conflicts = ({ back = "Вернуться", ...p }: { list: Booking[]; bus
   />
 );
 
-function WorkHours({ d, today }: { d: D; today: string }) {
+function Exceptions({ d, today }: { d: D; today: string }) {
   const [adding, setAdding] = useState(false);
   const remove = useMutation(api.doctors.removeException);
   const { busy, run } = useAction();
   return (
     <>
-      <div className="grid items-start gap-4 @min-[980px]:grid-cols-[minmax(0,1fr)_300px]">
-        <WeekCard d={d} />
-        <Card title="Исключения" action={<Btn sm icon={Plus} className="max-sm:px-3" onClick={() => setAdding(true)}>Добавить</Btn>}>
-          {d.exceptions.length ? (
-            <ul className="grid gap-2">
-              {d.exceptions.map((e) => (
-                <li key={e._id} className="flex items-center gap-3 rounded-in bg-soft py-1.5 pr-2 pl-4">
-                  <span className="min-w-0 flex-1">
+      <Card title="Исключения" action={<Btn sm icon={Plus} className="max-sm:px-3" onClick={() => setAdding(true)}>Добавить</Btn>}>
+        {d.exceptions.length ? (
+          <ul className="grid gap-2">
+            {d.exceptions.map((e) => (
+              <NoteRow
+                key={e._id}
+                title={
+                  <>
                     <b className="font-medium">{EXCEPTION[e.kind]}</b>
                     {e.kind === "custom" && ` ${time(e.start!)}–${time(e.end!)}`}
-                    <span className="block text-[12.5px] text-mut">
-                      {dateShort(e.dateFrom)}
-                      {e.dateTo !== e.dateFrom && ` – ${dateShort(e.dateTo)}`}
-                      {e.note && ` · ${e.note}`}
-                    </span>
-                  </span>
-                  <IconBtn icon={Trash2} className="" label="Удалить исключение" disabled={busy} onClick={() => run(() => remove({ id: e._id }), "Исключение удалено")} />
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <Empty title="Исключений нет" />
-          )}
-        </Card>
-      </div>
+                  </>
+                }
+                removeLabel="Удалить исключение"
+                disabled={busy}
+                onRemove={() => run(() => remove({ id: e._id }), "Исключение удалено")}
+              >
+                {dateShort(e.dateFrom)}
+                {e.dateTo !== e.dateFrom && ` – ${dateShort(e.dateTo)}`}
+                {e.note && ` · ${e.note}`}
+              </NoteRow>
+            ))}
+          </ul>
+        ) : (
+          <Empty title="Исключений нет" />
+        )}
+      </Card>
       {adding && <ExceptionForm d={d} today={today} onClose={() => setAdding(false)} />}
     </>
   );
@@ -256,18 +266,15 @@ const LUNCH = { start: 780, end: 840 };
 
 /** Два времени через тире. Иконки часов скрыты: список открывается нажатием на само поле. */
 function Hours({ label, start, end, onChange }: { label: string; start: number; end: number; onChange: (p: { start?: number; end?: number }) => void }) {
-  const field = { className: "w-[68px] flex-none", inputClassName: "h-9 px-0 text-center" };
+  const field = { className: "w-[54px] flex-none @min-[620px]:w-[62px]", inputClassName: "h-9 px-0 text-center" };
   return (
-    <span className="flex items-center gap-1.5 [&_button]:hidden">
+    <span className="flex items-center gap-1 @min-[620px]:gap-1.5 [&_button]:hidden">
       <TimeInput {...field} aria-label={`${label}: начало`} value={start} onChange={(x) => onChange({ start: x })} />
       –
       <TimeInput {...field} aria-label={`${label}: конец`} value={end} onChange={(x) => onChange({ end: x })} />
     </span>
   );
 }
-
-/** Перерыв ушёл на вторую строку: его часы стоят ровно под рабочими. На телефоне для этого нет места. */
-const UNDER = "@min-[540px]:@max-[680px]:mr-0 @min-[540px]:@max-[680px]:w-[140px]";
 
 function WeekCard({ d }: { d: D }) {
   const [list, setList] = useState<Booking[]>([]);
@@ -295,16 +302,26 @@ function WeekCard({ d }: { d: D }) {
         {DAYS.map((name, i) => {
           const day = i + 1;
           const w = week.find((x) => x.day === day);
-          const addBreak = w && (
-            <IconBtn icon={Plus} className="size-9" label={`${name}: добавить перерыв`} onClick={() => patch(day, { breaks: [...w.breaks, LUNCH] })} />
+          const addBreak = (className: string) => (
+            <IconBtn
+              icon={Plus}
+              className={cx("size-9 @min-[620px]:size-8", className)}
+              label={`${name}: добавить перерыв`}
+              onClick={() => w && patch(day, { breaks: [...w.breaks, LUNCH] })}
+            />
           );
           return (
-            <li key={name} className="flex flex-wrap items-start gap-x-6 gap-y-1.5 py-1.5 first:pt-0 last:pb-0">
-              <label className="flex h-9 w-[122px] flex-none items-center gap-2.5">
+            // В узкой секции три колонки: день, часы, кнопка. Перерыв встаёт ниже по тем же колонкам. В широкой всё в одну строку.
+            <li
+              key={name}
+              className="grid grid-cols-[minmax(0,1fr)_auto_36px] items-center gap-1.5 py-2 first:pt-0 last:pb-0 @min-[620px]:flex @min-[620px]:items-start @min-[620px]:gap-x-3 @min-[620px]:py-1.5"
+            >
+              <label className="flex h-9 items-center gap-2.5 whitespace-nowrap @min-[620px]:w-[122px] @min-[620px]:flex-none">
                 <input
                   type="checkbox"
-                  className="size-[18px] accent-navy"
+                  className="size-[18px] flex-none accent-navy"
                   checked={!!w}
+                  aria-label={name}
                   onChange={(e) =>
                     set(
                       e.target.checked
@@ -313,35 +330,43 @@ function WeekCard({ d }: { d: D }) {
                     )
                   }
                 />
-                {name}
+                <span className="@max-[335px]:hidden">{name}</span>
+                <span className="@min-[335px]:hidden">{SHORT[i]}</span>
               </label>
               {w ? (
                 <>
                   <Hours label={name} start={w.start} end={w.end} onChange={(p) => patch(day, p, "pause")} />
-                  <div className="grid gap-1.5 @max-[680px]:w-full">
+                  {addBreak("@min-[620px]:hidden")}
+                  <div className="contents @min-[620px]:grid @min-[620px]:gap-1.5">
                     {w.breaks.map((b, n) => (
-                      <div key={n} className="flex items-center gap-1.5">
-                        <span className={cx("mr-auto pr-1 text-[13px] text-mut", UNDER)}>Перерыв</span>
+                      <div key={n} className="contents @min-[620px]:flex @min-[620px]:items-center @min-[620px]:gap-1.5">
+                        {/* Подпись ровно под названием дня. */}
+                        <span className="pl-7 text-[13px] text-mut @min-[620px]:pr-1 @min-[620px]:pl-0">Перерыв</span>
                         <Hours
                           label={`${name}, перерыв`}
                           start={b.start}
                           end={b.end}
                           onChange={(p) => patch(day, { breaks: w.breaks.map((x, k) => (k === n ? { ...x, ...p } : x)) }, "pause")}
                         />
-                        <IconBtn icon={Trash2} className="size-9" label={`${name}: убрать перерыв`} onClick={() => patch(day, { breaks: w.breaks.filter((_, k) => k !== n) })} />
-                        {n === w.breaks.length - 1 ? addBreak : <span className="w-9" />}
+                        <IconBtn
+                          icon={Trash2}
+                          className="size-9 @min-[620px]:-ml-1 @min-[620px]:size-8"
+                          label={`${name}: убрать перерыв`}
+                          onClick={() => patch(day, { breaks: w.breaks.filter((_, k) => k !== n) })}
+                        />
+                        {n === w.breaks.length - 1 && addBreak("-ml-1 @max-[620px]:hidden")}
                       </div>
                     ))}
                     {!w.breaks.length && (
-                      <div className="flex items-center gap-1.5">
-                        <span className={cx("text-[13px] text-mut @max-[680px]:mr-auto", UNDER)}>Без перерыва</span>
-                        {addBreak}
+                      <div className="flex items-center gap-1.5 @max-[620px]:hidden">
+                        <span className="text-[13px] text-mut">Без перерыва</span>
+                        {addBreak("")}
                       </div>
                     )}
                   </div>
                 </>
               ) : (
-                <span className="flex h-9 items-center text-mut">Выходной</span>
+                <span className="col-span-2 flex h-9 w-[157px] items-center text-mut">Выходной</span>
               )}
             </li>
           );

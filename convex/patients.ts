@@ -271,7 +271,7 @@ export const visits = query({
 export const medcard = query({
   args: { id: v.id("patients") },
   handler: async (ctx, { id }) => {
-    const [notes, prescriptions, documents] = await Promise.all([
+    const [notes, prescriptions] = await Promise.all([
       ctx.db
         .query("medicalNotes")
         .withIndex("by_patient", (q) => q.eq("patientId", id))
@@ -279,11 +279,6 @@ export const medcard = query({
         .collect(),
       ctx.db
         .query("prescriptions")
-        .withIndex("by_patient", (q) => q.eq("patientId", id))
-        .order("desc")
-        .collect(),
-      ctx.db
-        .query("documents")
         .withIndex("by_patient", (q) => q.eq("patientId", id))
         .order("desc")
         .collect(),
@@ -298,9 +293,6 @@ export const medcard = query({
       ),
       prescriptions: await Promise.all(
         prescriptions.map(async (n) => ({ ...n, doctor: await doctor(n.doctorId) })),
-      ),
-      documents: await Promise.all(
-        documents.map(async (d) => ({ ...d, url: await ctx.storage.getUrl(d.storageId) })),
       ),
     };
   },
@@ -374,28 +366,5 @@ export const updatePrescription = mutation({
   handler: async (ctx, { id, ...a }) => {
     await must(ctx.db.get(id), "Назначение не найдено");
     await ctx.db.patch(id, cleanPrescription(a));
-  },
-});
-
-const documentFields = {
-  name: v.string(),
-  kind: v.union(v.literal("analysis"), v.literal("exam"), v.literal("image"), v.literal("other")),
-};
-
-export const addDocument = mutation({
-  args: { patientId: v.id("patients"), storageId: v.id("_storage"), ...documentFields },
-  handler: async (ctx, a) => {
-    if (!a.name.trim()) fail("Укажите название документа");
-    await ctx.db.insert("documents", { ...a, name: a.name.trim() });
-  },
-});
-
-/** Сам файл не меняется: другой файл — это другой документ. */
-export const updateDocument = mutation({
-  args: { id: v.id("documents"), ...documentFields },
-  handler: async (ctx, { id, name, kind }) => {
-    await must(ctx.db.get(id), "Документ не найден");
-    if (!name.trim()) fail("Укажите название документа");
-    await ctx.db.patch(id, { name: name.trim(), kind });
   },
 });

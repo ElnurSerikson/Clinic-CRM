@@ -1,5 +1,5 @@
 import { convexTest } from "convex-test";
-import { beforeEach, describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
 import {
@@ -378,6 +378,61 @@ describe("Сотрудники", () => {
     expect(await t.query(api.staff.invite, { id: "нет-такого" })).toBeNull();
     await expect(t.mutation(api.staff.save, { id: staffId, name: "Другой", role: "Врач" })).rejects.toThrow("в его карточке");
     await expect(t.mutation(api.staff.save, { name: "Имя", role: " " })).rejects.toThrow("должность");
+  });
+});
+
+describe("Документы", () => {
+  const file = () => t.run((ctx) => ctx.storage.store(new Blob(["x"], { type: "application/pdf" })));
+  const alive = (id: Id<"_storage">) => t.run(async (ctx) => (await ctx.db.system.get(id)) !== null);
+  const names = async () => (await t.query(api.documents.ofDoctor, { doctorId })).map((d) => d.name);
+
+  test("удаление можно отменить, а потом файл стирается вместе с документом", async () => {
+    vi.useFakeTimers();
+    try {
+      const storageId = await file();
+      await t.mutation(api.documents.addToDoctor, { doctorId, storageId, name: " Диплом ", kind: "diploma" });
+      await expect(t.mutation(api.documents.addToDoctor, { doctorId, storageId, name: " ", kind: "other" })).rejects.toThrow("название");
+      const [{ _id: id, url }] = await t.query(api.documents.ofDoctor, { doctorId });
+      expect(url).toBeTruthy();
+      expect(await names()).toEqual(["Диплом"]);
+
+      await t.mutation(api.documents.remove, { id });
+      expect(await names()).toEqual([]);
+      await t.mutation(api.documents.restore, { id });
+      vi.advanceTimersByTime(61_000);
+      await t.finishInProgressScheduledFunctions();
+      expect(await names()).toEqual(["Диплом"]);
+      expect(await alive(storageId)).toBe(true);
+
+      await t.mutation(api.documents.remove, { id });
+      vi.advanceTimersByTime(61_000);
+      await t.finishInProgressScheduledFunctions();
+      expect(await alive(storageId)).toBe(false);
+      await expect(t.mutation(api.documents.restore, { id })).rejects.toThrow("уже удалён");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("Документы пациента", () => {
+  test("удалённый документ пропадает из списка, его можно вернуть", async () => {
+    const storageId = await t.run((ctx) => ctx.storage.store(new Blob(["x"])));
+    vi.useFakeTimers();
+    try {
+      await t.mutation(api.documents.addToPatient, { patientId, storageId, name: "Анализ крови", kind: "analysis" });
+      const list = () => t.query(api.documents.ofPatient, { patientId });
+      const [{ _id: id }] = await list();
+      await t.mutation(api.documents.remove, { id });
+      expect(await list()).toEqual([]);
+      await t.mutation(api.documents.restore, { id });
+      expect(await list()).toMatchObject([{ name: "Анализ крови", kind: "analysis" }]);
+      vi.advanceTimersByTime(61_000);
+      await t.finishInProgressScheduledFunctions();
+      expect(await list()).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

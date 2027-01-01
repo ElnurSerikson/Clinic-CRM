@@ -1,7 +1,6 @@
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { ConvexError } from "convex/values";
-import { ArchiveRestore, CalendarDays, CalendarPlus, ChartColumn, FileHeart, Paperclip, Plus, WalletCards } from "lucide-react";
+import { ArchiveRestore, CalendarDays, CalendarPlus, ChartColumn, FileHeart, Plus, WalletCards } from "lucide-react";
 import { useState } from "react";
 import { useParams, useSearchParams } from "react-router";
 import { api } from "../../convex/_generated/api";
@@ -10,7 +9,7 @@ import { fullName } from "../../convex/lib/model";
 import { clinicNow } from "../../convex/lib/schedule";
 import { dateLong, dateShort, dateTime, METHOD, money, month, monthYear, plural, soonest, time, VISIT_TYPE } from "../lib/format";
 import { useAutosave, type Autosave } from "../lib/autosave";
-import { ROWS, useAction, useMedia, useNow, useUpload } from "../lib/hooks";
+import { ROWS, useAction, useMedia, useNow } from "../lib/hooks";
 import { Columns } from "../ui/chart";
 import { DateInput } from "../ui/date-picker";
 import { ExportBtn, stamp } from "../ui/export-btn";
@@ -22,6 +21,7 @@ import { Area, Btn, Card, Cell, Empty, Fact, Facts, Field, Input, Kpi, Line, Loa
 import { AppointmentDrawer, PayForm, type Target } from "./appointment-drawer";
 import { BirthField, checkPerson, ContactFields, fromForm, IinField, NameFields, SexField, toForm, type PersonForm } from "./person-fields";
 import { DetailLayout } from "./detail-layout";
+import { PatientDocuments } from "./documents";
 import { PersonCard } from "./person-card";
 import { PersonPhoto } from "./person-photo";
 import { FILL, LINE, ServiceDrawer, ServiceSums, splitVisits, statusText, VisitTable } from "./visit-rows";
@@ -159,13 +159,6 @@ const PRESCRIPTION_HINT = {
   procedure: ["Например, физиотерапия, 10 сеансов", "Например, через день, в первой половине дня"],
   advice: ["Например, дневник давления", "Например, утром и вечером записывать показания"],
 };
-const DOCUMENT_HINT = {
-  analysis: "Например, общий анализ крови",
-  exam: "Например, УЗИ почек",
-  image: "Например, рентген кисти",
-  other: "Например, выписка из стационара",
-};
-const DOCUMENT = { analysis: "Анализ", exam: "Обследование", image: "Снимок", other: "Другое" };
 
 type Med = FunctionReturnType<typeof api.patients.medcard>;
 const ITEM = "w-full rounded-in bg-soft px-4 py-3 text-left transition hover:bg-hov";
@@ -173,9 +166,9 @@ const ITEM = "w-full rounded-in bg-soft px-4 py-3 text-left transition hover:bg-
 function MedCard({ p, today }: { p: Patient; today: string }) {
   const data = useQuery(api.patients.medcard, { id: p._id });
   // Открытый дровер: новая запись ("new") или та, на которую нажали.
-  const [open, set] = useState<{ kind: "note" | "prescription" | "document"; id: string } | null>(null);
+  const [open, set] = useState<{ kind: "note" | "prescription"; id: string } | null>(null);
   const close = () => set(null);
-  const add = (kind: "note" | "prescription" | "document") => (
+  const add = (kind: "note" | "prescription") => (
     <Btn sm icon={Plus} className="max-sm:px-3" onClick={() => set({ kind, id: "new" })}>
       Добавить
     </Btn>
@@ -225,24 +218,11 @@ function MedCard({ p, today }: { p: Patient; today: string }) {
           <Empty title="Назначений нет" />
         )}
       </Card>
-      <Card title="Документы" action={add("document")}>
-        {!data ? (
-          <Loading rows={2} />
-        ) : data.documents.length ? (
-          <ul className="grid gap-2">
-            {data.documents.map((x) => (
-              <DocumentRow key={x._id} x={x} />
-            ))}
-          </ul>
-        ) : (
-          <Empty title="Документов нет" />
-        )}
-      </Card>
+      <PatientDocuments id={p._id} />
       {open?.kind === "note" && <NoteForm id={p._id} note={data?.notes.find((n) => n._id === open.id)} today={today} onClose={close} />}
       {open?.kind === "prescription" && (
         <PrescriptionForm id={p._id} item={data?.prescriptions.find((n) => n._id === open.id)} today={today} onClose={close} />
       )}
-      {open?.kind === "document" && <DocumentForm id={p._id} onClose={close} />}
     </div>
   );
 }
@@ -267,45 +247,6 @@ function Health({ p }: { p: Patient }) {
         ))}
       </div>
     </Card>
-  );
-}
-
-/** Название и вид правятся прямо в списке, файл открывает кнопка слева. */
-function DocumentRow({ x }: { x: Med["documents"][number] }) {
-  const save = useMutation(api.patients.updateDocument);
-  const auto = useAutosave({ name: x.name, kind: x.kind }, (f) => save({ id: x._id, ...f }), (f) => (f.name.trim() ? "" : "Укажите название документа"));
-  return (
-    <li className="grid gap-2 rounded-in bg-soft p-3" onBlur={auto.flush}>
-      <div className="flex flex-wrap items-center gap-2">
-        <a
-          href={x.url ?? undefined}
-          target="_blank"
-          rel="noreferrer"
-          aria-label={`Открыть файл: ${x.name}`}
-          title="Открыть файл"
-          className="grid size-10 flex-none place-items-center rounded-full bg-white transition hover:bg-hov"
-        >
-          <Paperclip className="size-[18px]" />
-        </a>
-        <Input
-          aria-label="Название документа"
-          placeholder={DOCUMENT_HINT[auto.draft.kind]}
-          className="h-10 min-w-[180px] flex-1 bg-white"
-          value={auto.draft.name}
-          onChange={(e) => auto.set({ name: e.target.value }, "pause")}
-        />
-        <div className="w-[160px] @max-[560px]:w-full">
-          <Select aria-label="Вид документа" className="h-10 bg-white" value={auto.draft.kind} onChange={(e) => auto.set({ kind: e.target.value as typeof x.kind })}>
-            <Options of={DOCUMENT} />
-          </Select>
-        </div>
-      </div>
-      <div className="flex gap-3 px-1 text-[12.5px] text-mut">
-        <span className="mr-auto">{dateLong(clinicNow(x._creationTime).date)}</span>
-        <SaveStatus auto={auto} className="text-[12.5px]" />
-      </div>
-      <SaveError auto={auto} />
-    </li>
   );
 }
 
@@ -420,49 +361,6 @@ function PrescriptionForm({ id, item, today, onClose }: { id: Id<"patients">; it
       </Field>
       <Field label="Как применять">
         <Area placeholder={PRESCRIPTION_HINT[f.kind][1]} value={f.details} onChange={(e) => set({ details: e.target.value })} />
-      </Field>
-    </FormDrawer>
-  );
-}
-
-const baseName = (file: File | null) => file?.name.replace(/\.[^.]+$/, "") ?? "";
-
-function DocumentForm({ id, onClose }: { id: Id<"patients">; onClose: () => void }) {
-  const [file, setFile] = useState<File | null>(null);
-  const [name, setName] = useState("");
-  const [kind, setKind] = useState<keyof typeof DOCUMENT>("analysis");
-  const upload = useUpload();
-  const add = useMutation(api.patients.addDocument);
-  return (
-    <FormDrawer
-      title="Новый документ"
-      onClose={onClose}
-      onSubmit={async () => {
-        // До загрузки файла: иначе он останется в хранилище без документа.
-        if (!name.trim()) throw new ConvexError("Укажите название документа");
-        return add({ patientId: id, name, kind, storageId: await upload(file!) });
-      }}
-    >
-      <Field label="Файл" hint="До 20 МБ">
-        <input
-          type="file"
-          required
-          className="rounded-fld bg-soft p-3 file:mr-3 file:rounded-full file:bg-white file:px-4 file:py-2"
-          onChange={(e) => {
-            const x = e.target.files?.[0] ?? null;
-            setFile(x);
-            // Выбрали другой файл — название тоже меняем, если его не правили руками.
-            if (x && (!name.trim() || name === baseName(file))) setName(baseName(x));
-          }}
-        />
-      </Field>
-      <Field label="Название">
-        <Input required placeholder={DOCUMENT_HINT[kind]} value={name} onChange={(e) => setName(e.target.value)} />
-      </Field>
-      <Field label="Вид">
-        <Select value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
-          <Options of={DOCUMENT} />
-        </Select>
       </Field>
     </FormDrawer>
   );

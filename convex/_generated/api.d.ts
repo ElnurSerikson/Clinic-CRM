@@ -10,6 +10,7 @@
 
 import type * as appointments from "../appointments.js";
 import type * as doctors from "../doctors.js";
+import type * as documents from "../documents.js";
 import type * as files from "../files.js";
 import type * as finance from "../finance.js";
 import type * as lib_model from "../lib/model.js";
@@ -30,6 +31,7 @@ import type {
 declare const fullApi: ApiFromModules<{
   appointments: typeof appointments;
   doctors: typeof doctors;
+  documents: typeof documents;
   files: typeof files;
   finance: typeof finance;
   "lib/model": typeof lib_model;

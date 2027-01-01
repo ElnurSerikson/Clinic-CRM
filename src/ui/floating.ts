@@ -19,7 +19,7 @@ export function useFloating({
   /** Куда вернуть фокус после Esc. */
   back: RefObject<HTMLElement | null>;
   onClose: () => void;
-  /** Ширина как у поля, а высота не больше этой и не больше свободного места. */
+  /** Ширина как у поля (но не уже 120 px), а высота не больше этой и не больше свободного места. */
   fit?: number;
 }) {
   useLayoutEffect(() => {
@@ -29,8 +29,8 @@ export function useFloating({
       if (e?.target === el) return; // прокрутка внутри самого окна
       const a = anchor.current!.getBoundingClientRect();
       if (fit) {
-        // Не уже 96 px: иначе рядом с галочкой не помещается даже двузначное число.
-        el.style.width = `${Math.max(a.width, 96)}px`;
+        // Не уже 120 px: время с галочкой стоит в одну строку, даже когда система всегда показывает полосу прокрутки.
+        el.style.width = `${Math.max(a.width, 120)}px`;
         el.style.maxHeight = `${Math.min(fit, Math.max(innerHeight - a.bottom, a.top) - 16)}px`;
       }
       const [w, h] = [el.offsetWidth, el.offsetHeight];

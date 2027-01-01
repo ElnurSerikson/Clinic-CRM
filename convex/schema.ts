@@ -29,6 +29,18 @@ export const exceptionKind = v.union(
   v.literal("dayoff"),
   v.literal("custom"),
 );
+export const patientDocumentKind = v.union(
+  v.literal("analysis"),
+  v.literal("exam"),
+  v.literal("image"),
+  v.literal("other"),
+);
+export const doctorDocumentKind = v.union(
+  v.literal("identity"),
+  v.literal("diploma"),
+  v.literal("certificate"),
+  v.literal("other"),
+);
 export const person = {
   lastName: v.string(),
   firstName: v.string(),
@@ -84,6 +96,15 @@ export default defineSchema({
     note: v.optional(v.string()),
   }).index("by_doctor", ["doctorId"]),
 
+  doctorDocuments: defineTable({
+    doctorId: v.id("doctors"),
+    name: v.string(),
+    kind: doctorDocumentKind,
+    storageId: v.id("_storage"),
+    /** Удалён, но файл ещё не стёрт: удаление можно отменить. */
+    removedAt: v.optional(v.number()),
+  }).index("by_doctor", ["doctorId"]),
+
   serviceCategories: defineTable({ name: v.string() }),
   services: defineTable(serviceFields).index("by_category", ["categoryId"]),
   doctorServices: defineTable({
@@ -136,13 +157,9 @@ export default defineSchema({
   documents: defineTable({
     patientId: v.id("patients"),
     name: v.string(),
-    kind: v.union(
-      v.literal("analysis"),
-      v.literal("exam"),
-      v.literal("image"),
-      v.literal("other"),
-    ),
+    kind: patientDocumentKind,
     storageId: v.id("_storage"),
+    removedAt: v.optional(v.number()),
   }).index("by_patient", ["patientId"]),
 
   appointments: defineTable({
