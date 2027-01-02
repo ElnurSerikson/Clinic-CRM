@@ -368,7 +368,7 @@ export function EditTransaction({
       auto={auto}
       footer={
         now && (
-          <Btn disabled={spent} onClick={async () => (await auto.flush()) && setRefunding(true)}>
+          <Btn variant="danger" disabled={spent} onClick={async () => (await auto.flush()) && setRefunding(true)}>
             {spent ? "Возвращено полностью" : "Оформить возврат"}
           </Btn>
         )
@@ -510,7 +510,7 @@ export function EditRefund({ r, today, onClose }: { r: Payment; today: string; o
       onClose={onClose}
       auto={auto}
       footer={
-        <Btn variant="soft" disabled={busy} onClick={drop}>
+        <Btn variant="danger" disabled={busy} onClick={drop}>
           Отменить возврат
         </Btn>
       }
