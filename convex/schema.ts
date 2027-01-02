@@ -139,7 +139,10 @@ export default defineSchema({
       debt: v.number(),
       doctorIds: v.array(v.id("doctors")),
     }),
+    /** Когда менялась строка реестра: по ней браузер догружает только новое. Ставит touchPatient. */
+    changedAt: v.optional(v.commitTs()),
   })
+    .index("by_changed", ["changedAt"])
     .index("by_iin", ["iin"])
     .index("by_phone", ["phoneDigits"]),
 

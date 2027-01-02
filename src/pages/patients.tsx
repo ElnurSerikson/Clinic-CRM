@@ -1,14 +1,14 @@
-import { useMutation, useQuery } from "convex/react";
-import type { FunctionReturnType } from "convex/server";
+import { useMutation } from "convex/react";
 import { Archive, ArchiveRestore, CalendarPlus, Pencil, UserPlus } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { plain } from "../../convex/lib/text";
 import { addDays } from "../../convex/lib/schedule";
 import { dateShort, money, phone, plural, soonest } from "../lib/format";
-import { useAction, useMedia, useNow } from "../lib/hooks";
+import { useAction, useMedia, useNow, useQuery } from "../lib/hooks";
+import { usePatients, type PatientRow } from "../lib/patients";
 import { DateInput } from "../ui/date-picker";
 import { BulkBar, Check44, Pagination, RowActions, usePageSize, useSelection, type RowAction } from "../ui/list-tools";
 import { Chips, Filters, PageHead, SearchBox, Sort, sortBy, type SortOption } from "../ui/toolbar";
@@ -18,7 +18,7 @@ import { Avatar, Btn, Card, Cell, Empty, Field, Loading, Row, Table, cx, HUG_TEX
 import { AppointmentDrawer, type Target } from "./appointment-drawer";
 import { PatientCreate } from "./patient-create";
 
-type P = FunctionReturnType<typeof api.patients.list>[number];
+type P = PatientRow & { nextVisit?: string; today: boolean };
 
 const CHIPS = { all: "Все пациенты", today: "Записаны сегодня", noshow: "Не явились", debt: "Есть задолженность" };
 const inChip: Record<keyof typeof CHIPS, (p: P) => boolean> = {
@@ -50,7 +50,13 @@ const WIDE = "hidden whitespace-nowrap @min-[1100px]:table-cell";
 
 export function PatientsPage() {
   const { date: today, minute } = useNow();
-  const rows = useQuery(api.patients.list, { today });
+  const patients = usePatients();
+  const upcoming = useQuery(api.patients.upcoming, { today });
+  const rows = useMemo(() => {
+    if (!patients || !upcoming) return undefined;
+    const next = new Map(upcoming.map((a) => [a.patientId, a.date]));
+    return patients.map((p): P => ({ ...p, nextVisit: next.get(p._id), today: next.get(p._id) === today }));
+  }, [patients, upcoming, today]);
   const doctors = useQuery(api.services.doctorOptions);
   const navigate = useNavigate();
   const [first] = useState(kept ?? START);

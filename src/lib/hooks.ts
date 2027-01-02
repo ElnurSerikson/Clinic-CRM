@@ -1,10 +1,51 @@
-import { useMutation, useQuery } from "convex/react";
-import { ConvexError } from "convex/values";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useMutation, useQuery as useConvexQuery, type OptionalRestArgsOrSkip } from "convex/react";
+import type { FunctionReference } from "convex/server";
+import { ConvexError, convexToJson } from "convex/values";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { clinicNow } from "../../convex/lib/schedule";
 import { toast } from "../ui/toast";
+
+/** Через сколько свёрнутая вкладка перестаёт слушать сервер. */
+const AWAY_MS = 60_000;
+let away = false;
+const onAway = new Set<() => void>();
+if (typeof document !== "undefined") {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const set = (v: boolean) => {
+    if (away === v) return;
+    away = v;
+    onAway.forEach((l) => l());
+  };
+  document.addEventListener("visibilitychange", () => {
+    clearTimeout(timer);
+    if (document.hidden) timer = setTimeout(() => set(true), AWAY_MS);
+    else set(false);
+  });
+}
+
+/**
+ * Запрос с подпиской. Брать его отсюда, а не из convex/react: в свёрнутой вкладке подписка снимается,
+ * иначе CRM, открытая весь день, тратит вызовы на экран, которого никто не видит.
+ * На экране остаются прежние данные, при возвращении они обновляются без мигания.
+ */
+export function useQuery<Q extends FunctionReference<"query">>(query: Q, ...[args]: OptionalRestArgsOrSkip<Q>): Q["_returnType"] | undefined {
+  const paused = useSyncExternalStore(
+    (cb) => {
+      onAway.add(cb);
+      return () => onAway.delete(cb);
+    },
+    () => away,
+  );
+  const last = useRef<{ key: string; value: Q["_returnType"] } | null>(null);
+  const call = useConvexQuery as (q: Q, a: unknown) => Q["_returnType"] | undefined;
+  const value = call(query, paused ? "skip" : (args ?? {}));
+  if (args === "skip") return undefined;
+  const key = JSON.stringify(convexToJson(args ?? {}));
+  if (value !== undefined) last.current = { key, value };
+  return value !== undefined ? value : last.current?.key === key ? last.current.value : undefined;
+}
 
 /** Текущие дата и минута клиники; step — округление, чтобы не дёргать запросы каждую минуту. */
 export function useNow(step = 1) {

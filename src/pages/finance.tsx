@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
 import { Archive, ArchiveRestore, FolderOpen, Pencil, Plus, Repeat } from "lucide-react";
 import { useState, type ComponentProps, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
@@ -6,7 +6,7 @@ import { api } from "../../convex/_generated/api";
 import { addDays } from "../../convex/lib/schedule";
 import { plain } from "../../convex/lib/text";
 import { dateShort, METHOD, money, plural, SALARY } from "../lib/format";
-import { useAction, useLast, useMedia, useNow } from "../lib/hooks";
+import { useAction, useLast, useMedia, useNow, useQuery } from "../lib/hooks";
 import { DateInput } from "../ui/date-picker";
 import { BulkBar, Check44, Pagination, RowActions, usePageSize, useSelection, type RowAction } from "../ui/list-tools";
 import { Chips, Filters, PageHead, SearchBox, Sort, sortBy, type SortOption } from "../ui/toolbar";

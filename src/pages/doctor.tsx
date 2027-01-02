@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from "convex/react";
+import { useConvex, useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { ConvexError } from "convex/values";
 import { BriefcaseMedical, CalendarPlus, ChartColumn, Plus, Tags, Trash2, UsersRound } from "lucide-react";
@@ -9,7 +9,7 @@ import type { Id } from "../../convex/_generated/dataModel";
 import type { WorkDay } from "../../convex/lib/schedule";
 import { dateShort, duration, EXCEPTION, money, month, monthYear, phone, plural, soonest, time, VISIT_TYPE } from "../lib/format";
 import { useAutosave, type Autosave } from "../lib/autosave";
-import { ROWS, useAction, useLast, useMedia, useNow } from "../lib/hooks";
+import { ROWS, useAction, useLast, useMedia, useNow, useQuery } from "../lib/hooks";
 import { Columns } from "../ui/chart";
 import { DateInput } from "../ui/date-picker";
 import { ExportBtn, stamp } from "../ui/export-btn";
@@ -165,8 +165,10 @@ function Person({ d, form }: { d: D; form: Form }) {
 const ACTIVE = { on: "Активен", off: "Неактивен" };
 
 function Work({ d, form }: { d: D; form: Form }) {
-  const booked = useQuery(api.doctors.upcoming, { id: d._id });
-  const [asking, ask] = useState(false);
+  const convex = useConvex();
+  const { busy, run } = useAction();
+  /** Кто записан к врачу, которого выключают. Спрашиваем сервер в этот момент, а не держим подписку. */
+  const [booked, ask] = useState<Booking[] | null>(null);
   const { draft: f, set } = form;
   return (
     <Card title="Профессиональные данные" action={<SaveStatus auto={form} />}>
@@ -174,12 +176,13 @@ function Work({ d, form }: { d: D; form: Form }) {
         <DoctorFields value={f} set={set}>
           <Field label="Статус">
             <Select
-              disabled={!booked}
+              disabled={busy}
               value={f.active ? "on" : "off"}
-              onChange={(e) => {
-                const active = e.target.value === "on";
-                if (!active && booked?.length) ask(true);
-                else set({ active });
+              onChange={async (e) => {
+                if (e.target.value === "on") return set({ active: true });
+                const list = await run(() => convex.query(api.doctors.upcoming, { id: d._id }));
+                if (list?.length) ask(list);
+                else if (list) set({ active: false });
               }}
             >
               <Options of={ACTIVE} />
@@ -188,7 +191,7 @@ function Work({ d, form }: { d: D; form: Form }) {
         </DoctorFields>
       </div>
       <SaveError auto={form} className="mt-4" />
-      {asking && !!booked?.length && (
+      {booked && (
         <BookingsDialog
           title="К врачу записаны пациенты"
           text={leavingText(booked.length)}
@@ -196,10 +199,10 @@ function Work({ d, form }: { d: D; form: Form }) {
           back="Отмена"
           confirm="Выключить врача"
           onConfirm={() => {
-            ask(false);
+            ask(null);
             set({ active: false });
           }}
-          onClose={() => ask(false)}
+          onClose={() => ask(null)}
         />
       )}
     </Card>

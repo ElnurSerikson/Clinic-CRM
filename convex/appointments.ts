@@ -10,9 +10,11 @@ import {
   fullName,
   loadExceptions,
   must,
+  reader,
   recomputePatient,
   shortName,
   slotOf,
+  touchPatient,
 } from "./lib/model";
 import { clinicNow, workingIntervals } from "./lib/schedule";
 import { payMethod, visitStatus, visitType } from "./schema";
@@ -33,20 +35,22 @@ const fields = {
 export const day = query({
   args: { date: v.string() },
   handler: async (ctx, { date }) => {
+    const get = reader(ctx);
+    const doctors = (await ctx.db.query("doctors").collect())
+      .filter((d) => d.active)
+      .sort((a, b) => a.lastName.localeCompare(b.lastName, "ru"));
+    const shown = new Set(doctors.map((d) => d._id));
     const appts = (
       await ctx.db
         .query("appointments")
         .withIndex("by_date", (q) => q.eq("date", date))
         .collect()
-    ).filter((a) => !a.cancelledAt);
-    const doctors = (await ctx.db.query("doctors").collect())
-      .filter((d) => d.active)
-      .sort((a, b) => a.lastName.localeCompare(b.lastName, "ru"));
+    ).filter((a) => !a.cancelledAt && shown.has(a.doctorId));
     const cards = await Promise.all(
       appts.map(async (a) => {
         const [patient, service] = await Promise.all([
-          ctx.db.get(a.patientId),
-          ctx.db.get(a.serviceId),
+          get(a.patientId),
+          get(a.serviceId),
         ]);
         return {
           _id: a._id,
@@ -108,6 +112,7 @@ export const get = query({
   handler: async (ctx, { id }) => {
     const a = await ctx.db.get(id);
     if (!a) return null;
+    const get = reader(ctx);
     const [doctor, service, money] = await Promise.all([
       ctx.db.get(a.doctorId),
       ctx.db.get(a.serviceId),
@@ -128,7 +133,7 @@ export const get = query({
           refunded: money.refunds
             .filter((r) => r.paymentId === p._id)
             .reduce((s, r) => s + r.amount, 0),
-          staff: (await ctx.db.get(p.staffId))?.name ?? "—",
+          staff: (await get(p.staffId))?.name ?? "—",
         })),
       ),
     };
@@ -264,7 +269,7 @@ export const pay = mutation({
 
 /** Пациента снова записали — значит, он вернулся из архива. */
 async function unarchive(ctx: MutationCtx, id: Id<"patients">) {
-  if ((await ctx.db.get(id))?.archivedAt !== undefined) await ctx.db.patch(id, { archivedAt: undefined });
+  if ((await ctx.db.get(id))?.archivedAt !== undefined) await touchPatient(ctx, id, { archivedAt: undefined });
 }
 
 async function live(ctx: MutationCtx, id: Id<"appointments">) {

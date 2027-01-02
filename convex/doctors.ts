@@ -7,6 +7,7 @@ import {
   fullName,
   loadExceptions,
   must,
+  reader,
   slotOf,
   sum,
 } from "./lib/model";
@@ -60,13 +61,19 @@ function load(d: Doc<"doctors">, ex: Exception[], appts: Doc<"appointments">[], 
   return available ? Math.min(100, Math.round((busy / available) * 100)) : 0;
 }
 
-/**
- * Карточки врачей. Загруженность и выручка для сортировок считаются за последние 30 дней.
- * onDate — произвольная дата для фильтра доступности.
- */
+/** Свободные окна врача на дату, без учёта текущего времени: минуту знает браузер, и запрос не повторяется весь день. */
+const windowsOn = (d: Doc<"doctors">, ex: Exception[], appts: Doc<"appointments">[], date: string) =>
+  d.active
+    ? freeWindows(
+        workingIntervals(d.week, ex, date),
+        appts.filter((a) => a.date === date).map(slotOf),
+      )
+    : [];
+
+/** Карточки врачей и их окна на сегодня и завтра. Остальное для фильтра и сортировок — в freeOn, nextFree и month: оно нужно редко. */
 export const list = query({
-  args: { today: v.string(), minute: v.number(), onDate: v.optional(v.string()) },
-  handler: async (ctx, { today, minute, onDate }) => {
+  args: { today: v.string() },
+  handler: async (ctx, { today }) => {
     const [doctors, allLinks, services] = await Promise.all([
       ctx.db.query("doctors").collect(),
       ctx.db.query("doctorServices").collect(),
@@ -74,29 +81,12 @@ export const list = query({
     ]);
     const archived = new Set(services.filter((s) => s.archivedAt !== undefined).map((s) => s._id));
     const links = allLinks.filter((l) => !archived.has(l.serviceId));
-    const past = Array.from({ length: 30 }, (_, i) => addDays(today, i - 29));
+    const tomorrow = addDays(today, 1);
     return Promise.all(
       doctors.map(async (d) => {
-        const [ex, appts, money, extra] = await Promise.all([
-          loadExceptions(ctx, d._id),
-          apptsBetween(ctx, d._id, past[0], addDays(today, HORIZON)),
-          moneyBetween(ctx, d._id, past[0], today),
-          onDate ? apptsBetween(ctx, d._id, onDate, onDate) : [],
-        ]);
-        const windows = (date: string, rows = appts) =>
-          d.active
-            ? freeWindows(
-                workingIntervals(d.week, ex, date),
-                rows.filter((a) => a.date === date).map(slotOf),
-                date < today ? 1440 : date === today ? minute : 0,
-              )
-            : [];
-        let next: { date: string; start: number } | null = null;
-        for (let i = 0; i <= HORIZON && !next; i++) {
-          const date = addDays(today, i);
-          const w = windows(date)[0];
-          if (w) next = { date, start: w.start };
-        }
+        const [ex, appts] = d.active
+          ? await Promise.all([loadExceptions(ctx, d._id), apptsBetween(ctx, d._id, today, tomorrow)])
+          : [[], []];
         return {
           _id: d._id,
           name: fullName(d),
@@ -106,13 +96,59 @@ export const list = query({
           photo: await photoUrl(ctx, d),
           serviceIds: links.filter((l) => l.doctorId === d._id).map((l) => l.serviceId),
           worksToday: d.active && workingIntervals(d.week, ex, today).length > 0,
-          freeToday: windows(today).length > 0,
-          freeTomorrow: windows(addDays(today, 1)).length > 0,
-          freeOnDate: onDate ? windows(onDate, extra).length > 0 : false,
-          next,
-          load: load(d, ex, appts, past),
-          revenue: sum(money.payments) - sum(money.refunds),
+          windowsToday: windowsOn(d, ex, appts, today),
+          freeTomorrow: windowsOn(d, ex, appts, tomorrow).length > 0,
         };
+      }),
+    );
+  },
+});
+
+const activeDoctors = async (ctx: QueryCtx) => (await ctx.db.query("doctors").collect()).filter((d) => d.active);
+
+/** Окна активных врачей на выбранную в фильтре дату. */
+export const freeOn = query({
+  args: { date: v.string() },
+  handler: async (ctx, { date }) =>
+    Promise.all(
+      (await activeDoctors(ctx)).map(async (d) => {
+        const [ex, appts] = await Promise.all([loadExceptions(ctx, d._id), apptsBetween(ctx, d._id, date, date)]);
+        return { _id: d._id, windows: windowsOn(d, ex, appts, date) };
+      }),
+    ),
+});
+
+/** Первое свободное окно начиная с завтра: окна на сегодня уже есть в list. Читает день за днём и останавливается на найденном. */
+export const nextFree = query({
+  args: { today: v.string() },
+  handler: async (ctx, { today }) =>
+    Promise.all(
+      (await activeDoctors(ctx)).map(async (d) => {
+        const ex = await loadExceptions(ctx, d._id);
+        for (let i = 1; i <= HORIZON; i++) {
+          const date = addDays(today, i);
+          if (!workingIntervals(d.week, ex, date).length) continue;
+          const [w] = windowsOn(d, ex, await apptsBetween(ctx, d._id, date, date), date);
+          if (w) return { _id: d._id, next: { date, start: w.start } };
+        }
+        return { _id: d._id, next: null };
+      }),
+    ),
+});
+
+/** Загруженность и выручка за последние 30 дней: только для сортировок по ним. */
+export const month = query({
+  args: { today: v.string() },
+  handler: async (ctx, { today }) => {
+    const past = Array.from({ length: 30 }, (_, i) => addDays(today, i - 29));
+    return Promise.all(
+      (await ctx.db.query("doctors").collect()).map(async (d) => {
+        const [ex, appts, money] = await Promise.all([
+          loadExceptions(ctx, d._id),
+          apptsBetween(ctx, d._id, past[0], today),
+          moneyBetween(ctx, d._id, past[0], today),
+        ]);
+        return { _id: d._id, load: load(d, ex, appts, past), revenue: sum(money.payments) - sum(money.refunds) };
       }),
     );
   },
@@ -203,13 +239,15 @@ const bookedAhead = async (ctx: QueryCtx, doctorId: Id<"doctors">) =>
     .filter((a) => !a.cancelledAt && a.status === "booked")
     .sort((a, b) => a.date.localeCompare(b.date) || a.start - b.start);
 
-const toBookings = (ctx: QueryCtx, rows: Doc<"appointments">[]) =>
-  Promise.all(
+const toBookings = (ctx: QueryCtx, rows: Doc<"appointments">[]) => {
+  const get = reader(ctx);
+  return Promise.all(
     rows.map(async (a) => {
-      const p = await ctx.db.get(a.patientId);
+      const p = await get(a.patientId);
       return { _id: a._id, date: a.date, start: a.start, patient: p ? fullName(p) : "—" };
     }),
   );
+};
 
 /** Кого предупредить, прежде чем выключить врача: вместе с ним эти записи пропадут из общего расписания. */
 export const upcoming = query({

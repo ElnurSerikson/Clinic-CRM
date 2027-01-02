@@ -3,88 +3,81 @@ import { mutation, query } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
 import {
-  appointmentMoney,
   cleanPerson,
   emptyStats,
   fail,
   fullName,
   must,
-  patientIncomes, refundsOf,
+  patientIncomes,
+  patientMoney,
   phoneDigits,
+  reader,
+  refundsOf,
+  touchPatient,
 } from "./lib/model";
 import { clearPhoto, photoArgs, photoUrl, photoUrls, replacePhoto } from "./lib/photo";
-import { plain } from "./lib/text";
 import { clinicNow, isDate, momentOf } from "./lib/schedule";
 import { person } from "./schema";
 
-/** Реестр целиком с производными показателями: поиск и фильтры мгновенно работают на клиенте. */
+/** Строка реестра. Всё, что в ней есть, меняется только через touchPatient. */
+const toRow = async (ctx: QueryCtx, p: Doc<"patients">) => ({
+  _id: p._id,
+  photo: await photoUrl(ctx, p),
+  createdAt: p._creationTime,
+  name: fullName(p),
+  phone: p.phone,
+  phoneDigits: p.phoneDigits,
+  iin: p.iin,
+  birthDate: p.birthDate,
+  ...p.stats,
+  archived: p.archivedAt !== undefined,
+});
+
+/** Строки и отметка самой свежей из них: с неё продолжает changed. Отметки нет у карточек, которые ещё не меняли. */
+const toPage = async (ctx: QueryCtx, patients: Doc<"patients">[], after: bigint) => ({
+  rows: await Promise.all(patients.map((p) => toRow(ctx, p))),
+  cursor: patients.reduce((max, p) => {
+    const at = p.changedAt;
+    return typeof at === "bigint" && at > max ? at : max;
+  }, after),
+});
+
+/**
+ * Реестр целиком: поиск и фильтры мгновенно работают на клиенте. Читает всю таблицу, поэтому подписываться
+ * на него нельзя: браузер берёт его один раз (src/lib/patients.ts), дальше слушает changed.
+ */
 export const list = query({
+  args: {},
+  handler: async (ctx) => toPage(ctx, await ctx.db.query("patients").collect(), 0n),
+});
+
+/** Пациенты, изменённые после отметки. */
+export const changed = query({
+  args: { after: v.int64() },
+  handler: async (ctx, { after }) =>
+    toPage(
+      ctx,
+      await ctx.db
+        .query("patients")
+        .withIndex("by_changed", (q) => q.gt("changedAt", after))
+        .collect(),
+      after,
+    ),
+});
+
+/** Ближайшая запись каждого, кого ждут: сегодня или позже. */
+export const upcoming = query({
   args: { today: v.string() },
   handler: async (ctx, { today }) => {
-    const [patients, upcoming] = await Promise.all([
-      ctx.db.query("patients").collect(),
-      ctx.db
-        .query("appointments")
-        .withIndex("by_date", (q) => q.gte("date", today))
-        .collect(),
-    ]);
     const next = new Map<Id<"patients">, string>();
-    const todayIds = new Set<Id<"patients">>();
-    for (const a of upcoming) {
-      if (a.cancelledAt || a.status !== "booked") continue;
-      if (a.date === today) todayIds.add(a.patientId);
-      if (!next.has(a.patientId) || a.date < next.get(a.patientId)!) next.set(a.patientId, a.date);
-    }
-    return Promise.all(
-      patients.map(async (p) => ({
-        _id: p._id,
-        photo: await photoUrl(ctx, p),
-        createdAt: p._creationTime,
-        name: fullName(p),
-        phone: p.phone,
-        phoneDigits: p.phoneDigits,
-        iin: p.iin,
-        birthDate: p.birthDate,
-        ...p.stats,
-        nextVisit: next.get(p._id),
-        today: todayIds.has(p._id),
-        archived: p.archivedAt !== undefined,
-      })),
-    );
+    // Индекс отдаёт записи по дате: первая у пациента и есть ближайшая.
+    for (const a of await ctx.db
+      .query("appointments")
+      .withIndex("by_date", (q) => q.gte("date", today))
+      .collect())
+      if (!a.cancelledAt && a.status === "booked" && !next.has(a.patientId)) next.set(a.patientId, a.date);
+    return [...next].map(([patientId, date]) => ({ patientId, date }));
   },
-});
-
-/** Лёгкий поиск для дровера записи. */
-/** Подходит ли пациент под запрос: части ФИО в любом порядке, телефон или ИИН. */
-function matches(text: string) {
-  const words = plain(text).split(/\s+/).filter(Boolean);
-  const digits = text.replace(/\D/g, "");
-  const isNumber = digits.length >= 3 && !/\p{L}/u.test(text);
-  const tail = digits.replace(/^8(?=\d)/, "7");
-  return (p: Doc<"patients">) =>
-    isNumber
-      ? p.phoneDigits.includes(digits) || p.phoneDigits.includes(tail) || !!p.iin?.includes(digits)
-      : words.every((w) => plain(fullName(p)).includes(w));
-}
-
-export const search = query({
-  args: { text: v.string() },
-  handler: async (ctx, { text }) => {
-    if (!text.trim()) return [];
-    const all = await ctx.db.query("patients").collect();
-    const found = all.filter((p) => p.archivedAt === undefined).filter(matches(text)).slice(0, 8);
-    return Promise.all(found.map((p) => brief(ctx, p)));
-  },
-});
-
-/** Поиск по всей базе вместе с архивом: оплату принимают и от тех, кого убрали из списка. Пустой запрос — все. */
-export const find = query({
-  args: { text: v.string() },
-  handler: async (ctx, { text }) =>
-    (await ctx.db.query("patients").collect())
-      .filter(matches(text))
-      .map((p) => ({ _id: p._id, name: fullName(p), birthDate: p.birthDate, phone: p.phone }))
-      .sort((a, b) => a.name.localeCompare(b.name, "ru")),
 });
 
 const brief = async (ctx: QueryCtx, p: Doc<"patients">) => ({
@@ -131,7 +124,7 @@ export const create = mutation({
         .collect();
       if (same.length) return { id: null, reason: "phone" as const, matches: await Promise.all(same.map((p) => brief(ctx, p))) };
     }
-    const id = await ctx.db.insert("patients", { ...p, phoneDigits: digits, stats: emptyStats });
+    const id = await ctx.db.insert("patients", { ...p, phoneDigits: digits, stats: emptyStats, changedAt: ctx.db.vars.commitTs });
     return { id, reason: null, matches: [] };
   },
 });
@@ -148,7 +141,7 @@ export const update = mutation({
         .collect();
       if (same.some((s) => s._id !== id)) fail("Пациент с таким ИИН уже есть в реестре");
     }
-    await ctx.db.patch(id, { ...p, sex: p.sex, phoneDigits: phoneDigits(p.phone) });
+    await touchPatient(ctx, id, { ...p, sex: p.sex, phoneDigits: phoneDigits(p.phone) });
   },
 });
 
@@ -175,7 +168,7 @@ export const setArchived = mutation({
           continue;
         }
       }
-      await ctx.db.patch(id, { archivedAt: archived ? Date.now() : undefined });
+      await touchPatient(ctx, id, { archivedAt: archived ? Date.now() : undefined });
       done.push(id);
     }
     return { done, waiting };
@@ -186,7 +179,7 @@ export const setPhoto = mutation({
   args: { id: v.id("patients"), ...photoArgs },
   handler: async (ctx, { id, ...next }) => {
     const p = await must(ctx.db.get(id), "Пациент не найден");
-    await ctx.db.patch(id, await replacePhoto(ctx, p, next));
+    await touchPatient(ctx, id, await replacePhoto(ctx, p, next));
   },
 });
 
@@ -194,7 +187,7 @@ export const removePhoto = mutation({
   args: { id: v.id("patients") },
   handler: async (ctx, { id }) => {
     const p = await must(ctx.db.get(id), "Пациент не найден");
-    await ctx.db.patch(id, await clearPhoto(ctx, p));
+    await touchPatient(ctx, id, await clearPhoto(ctx, p));
   },
 });
 
@@ -219,7 +212,8 @@ export const get = query({
     const id = ctx.db.normalizeId("patients", args.id);
     const p = id && (await ctx.db.get(id));
     if (!p) return null;
-    return { ...p, ...(await photoUrls(ctx, p)) };
+    const { changedAt: _, ...rest } = p;
+    return { ...rest, ...(await photoUrls(ctx, p)) };
   },
 });
 
@@ -227,19 +221,20 @@ export const get = query({
 export const visits = query({
   args: { id: v.id("patients") },
   handler: async (ctx, { id }) => {
-    const rows = await ctx.db
-      .query("appointments")
-      .withIndex("by_patient", (q) => q.eq("patientId", id))
-      .order("desc")
-      .collect();
+    const get = reader(ctx);
+    const [rows, moneyOf] = await Promise.all([
+      ctx.db
+        .query("appointments")
+        .withIndex("by_patient", (q) => q.eq("patientId", id))
+        .order("desc")
+        .collect(),
+      patientMoney(ctx, id),
+    ]);
     return Promise.all(
       rows.map(async (a) => {
-        const [doctor, service, money] = await Promise.all([
-          ctx.db.get(a.doctorId),
-          ctx.db.get(a.serviceId),
-          appointmentMoney(ctx, a),
-        ]);
-        const staff = async (sid: Id<"staff">) => (await ctx.db.get(sid))?.name ?? "—";
+        const money = moneyOf(a);
+        const [doctor, service] = await Promise.all([get(a.doctorId), get(a.serviceId)]);
+        const staff = async (sid: Id<"staff">) => (await get(sid))?.name ?? "—";
         return {
           _id: a._id,
           date: a.date,
@@ -283,14 +278,15 @@ export const visits = query({
 /** Доходы пациента без привязки к визиту и возвраты по ним: в истории платежей стоят рядом с оплатами визитов. */
 export const incomes = query({
   args: { id: v.id("patients") },
-  handler: async (ctx, { id }) =>
-    (
+  handler: async (ctx, { id }) => {
+    const get = reader(ctx);
+    return (
       await Promise.all(
         (await patientIncomes(ctx, id)).map(async (r) => {
           const about = {
             title: r.title,
-            service: r.serviceId && (await ctx.db.get(r.serviceId))?.name,
-            category: r.categoryId ? ((await ctx.db.get(r.categoryId))?.name ?? "—") : "Оплата услуг",
+            service: r.serviceId && (await get(r.serviceId))?.name,
+            category: r.categoryId ? ((await get(r.categoryId))?.name ?? "—") : "Оплата услуг",
           };
           return [
             { ...about, _id: r._id as string, kind: "income" as "income" | "refund", at: momentOf(r), amount: r.amount, method: r.method, comment: r.comment },
@@ -306,7 +302,8 @@ export const incomes = query({
           ];
         }),
       )
-    ).flat(),
+    ).flat();
+  },
 });
 
 export const medcard = query({
@@ -324,8 +321,9 @@ export const medcard = query({
         .order("desc")
         .collect(),
     ]);
+    const get = reader(ctx);
     const doctor = async (did?: Id<"doctors">) => {
-      const d = did && (await ctx.db.get(did));
+      const d = did && (await get(did));
       return d ? fullName(d) : null;
     };
     return {

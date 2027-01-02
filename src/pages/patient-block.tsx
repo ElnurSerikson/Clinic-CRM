@@ -1,11 +1,12 @@
-import { useQuery } from "convex/react";
 import { FileHeart, Search, UserPlus } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
+import { matches } from "../../convex/lib/text";
 import { dateShort, phone, plural, SEX } from "../lib/format";
-import { useLast } from "../lib/hooks";
+import { useQuery } from "../lib/hooks";
+import { usePatients } from "../lib/patients";
 import { Avatar, Btn, Input, Fact, Facts } from "../ui/ui";
 import { PatientCreate } from "./patient-create";
 
@@ -22,7 +23,11 @@ export function PatientBlock({
   const [mode, setMode] = useState<"search" | "create">("search");
   const [text, setText] = useState("");
   const chosen = useQuery(api.patients.getBrief, value ? { id: value } : "skip");
-  const results = useLast(useQuery(api.patients.search, value ? "skip" : { text }));
+  const typed = text.trim() !== "";
+  const match = matches(text);
+  const results = usePatients(!value && typed)
+    ?.filter((p) => !p.archived && match(p))
+    .slice(0, 8);
 
   if (value)
     return (
@@ -80,7 +85,6 @@ export function PatientBlock({
       </div>
     );
 
-  const typed = text.trim() !== "";
   return (
     <div className="grid gap-2">
       <div className="relative">

@@ -1,7 +1,7 @@
-import { useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
 import { useNavigate, useParams } from "react-router";
 import { api } from "../../convex/_generated/api";
-import { useAction, useStaff } from "../lib/hooks";
+import { useAction, useQuery, useStaff } from "../lib/hooks";
 import { Avatar, Btn, Empty, Loading } from "../ui/ui";
 
 /** Страница приглашения: запоминает на этом устройстве, кто работает, и открывает CRM. */

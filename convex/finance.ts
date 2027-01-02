@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
-import { addPayment, appointmentMoney, checkMoney, checkPast, fail, fullName, momentAt, must, recomputePatient, refundsOf, sum } from "./lib/model";
+import { mutation, query, type MutationCtx } from "./_generated/server";
+import { addPayment, appointmentMoney, checkMoney, checkPast, fail, fullName, momentAt, must, patientMoney, reader, recomputePatient, refundsOf, sum } from "./lib/model";
 import { addDays, clinicNow, dayStartTs, isDate, momentOf, nextMonth } from "./lib/schedule";
 import { freeName } from "./services";
 import { payMethod, salaryType } from "./schema";
@@ -11,11 +11,11 @@ const range = { from: v.string(), to: v.string() };
 const SERVICES = "Оплата услуг";
 
 /** Категория, пациент и услуга дохода словами. */
-const describeIncome = async (ctx: QueryCtx, r: Doc<"incomes">) => {
+const describeIncome = async (get: ReturnType<typeof reader>, r: Doc<"incomes">) => {
   const [category, patient, service] = await Promise.all([
-    r.categoryId && ctx.db.get(r.categoryId),
-    r.patientId && ctx.db.get(r.patientId),
-    r.serviceId && ctx.db.get(r.serviceId),
+    r.categoryId && get(r.categoryId),
+    r.patientId && get(r.patientId),
+    r.serviceId && get(r.serviceId),
   ]);
   return { service: service?.name, category: r.categoryId ? (category?.name ?? "—") : SERVICES, patient: patient ? fullName(patient) : undefined };
 };
@@ -39,13 +39,14 @@ export const income = query({
         .withIndex("by_date", (q) => q.gte("date", from).lte("date", to))
         .collect(),
     ]);
+    const get = reader(ctx);
     const day = (at: number) => clinicNow(at).date;
     /** Оплата визита словами: одинаково для неё самой и для возврата по ней. */
     const ofPayment = async (p: Doc<"payments">) => {
       const [patient, doctor, service, back] = await Promise.all([
-        ctx.db.get(p.patientId),
-        ctx.db.get(p.doctorId),
-        ctx.db.get(p.serviceId),
+        get(p.patientId),
+        get(p.doctorId),
+        get(p.serviceId),
         refundsOf(ctx, p._id),
       ]);
       return {
@@ -64,7 +65,7 @@ export const income = query({
       };
     };
     const ofIncome = async (r: Doc<"incomes">): ReturnType<typeof ofPayment> => {
-      const about = await describeIncome(ctx, r);
+      const about = await describeIncome(get, r);
       return {
         sourceId: r._id,
         appointmentId: undefined,
@@ -80,7 +81,7 @@ export const income = query({
         refunded: sum(await refundsOf(ctx, r._id)),
       };
     };
-    const staff = async (id: Id<"staff">) => (await ctx.db.get(id))?.name ?? "—";
+    const staff = async (id: Id<"staff">) => (await get(id))?.name ?? "—";
     const rows = await Promise.all([
       ...payments.map(async (p) => ({
         ...(await ofPayment(p)),
@@ -94,7 +95,7 @@ export const income = query({
         comment: p.comment,
       })),
       ...refunds.map(async (r) => {
-        const of = r.paymentId ? await ofPayment((await ctx.db.get(r.paymentId))!) : await ofIncome((await ctx.db.get(r.incomeId!))!);
+        const of = r.paymentId ? await ofPayment((await get(r.paymentId))!) : await ofIncome((await get(r.incomeId!))!);
         return {
           ...of,
           method: r.method ?? of.method,
@@ -116,7 +117,7 @@ export const income = query({
         archived: r.archivedAt !== undefined,
         at: momentOf(r),
         refunded: sum(await refundsOf(ctx, r._id)),
-        ...(await describeIncome(ctx, r)),
+        ...(await describeIncome(get, r)),
       })),
     );
     return [...rows, ...other].sort((x, y) => y.at - x.at);
@@ -130,12 +131,14 @@ export const income = query({
 export const unpaidVisits = query({
   args: { patientId: v.id("patients"), paymentId: v.optional(v.id("payments")) },
   handler: async (ctx, { patientId, paymentId }) => {
-    const [visits, payment] = await Promise.all([
+    const get = reader(ctx);
+    const [visits, payment, moneyOf] = await Promise.all([
       ctx.db
         .query("appointments")
         .withIndex("by_patient", (q) => q.eq("patientId", patientId))
         .collect(),
       paymentId && ctx.db.get(paymentId),
+      patientMoney(ctx, patientId),
     ]);
     const rows = await Promise.all(
       visits
@@ -146,9 +149,9 @@ export const unpaidVisits = query({
             _id: a._id,
             date: a.date,
             serviceId: a.serviceId,
-            service: (await ctx.db.get(a.serviceId))?.name ?? "—",
+            service: (await get(a.serviceId))?.name ?? "—",
             own,
-            left: (await appointmentMoney(ctx, a)).left + (own ? payment!.amount : 0),
+            left: moneyOf(a).left + (own ? payment!.amount : 0),
           };
         }),
     );
@@ -303,12 +306,13 @@ export const expenses = query({
       .withIndex("by_date", (q) => q.gte("date", from).lte("date", to))
       .order("desc")
       .collect();
+    const get = reader(ctx);
     return Promise.all(
       rows.map(async (r) => ({
         ...r,
         at: momentOf(r),
         archived: r.archivedAt !== undefined,
-        category: (await ctx.db.get(r.categoryId))?.name ?? "—",
+        category: (await get(r.categoryId))?.name ?? "—",
       })),
     );
   },
@@ -343,9 +347,10 @@ export const salaries = query({
       .withIndex("by_date", (q) => q.gte("date", from).lte("date", to))
       .order("desc")
       .collect();
+    const get = reader(ctx);
     return Promise.all(
       rows.map(async (r) => {
-        const s = await ctx.db.get(r.staffId);
+        const s = await get(r.staffId);
         return { ...r, at: momentOf(r), archived: r.archivedAt !== undefined, type: r.type ?? "salary", staff: s?.name ?? "—", role: s?.role ?? "" };
       }),
     );

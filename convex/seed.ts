@@ -147,6 +147,7 @@ export const run = internalMutation({
           // Заведомо ненастоящие номера.
           iin: `0000000000${nn}`,
           stats: emptyStats,
+          changedAt: ctx.db.vars.commitTs,
           ...(i === 0 && {
             allergies: "Пенициллин: сыпь, отёк",
             chronic: "Артериальная гипертензия 2 степени",

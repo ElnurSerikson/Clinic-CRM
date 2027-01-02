@@ -1,11 +1,10 @@
-import { useQuery } from "convex/react";
 import { CalendarPlus, ChevronLeft, ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { useSearchParams } from "react-router";
 import { api } from "../../convex/_generated/api";
 import { addDays, isDate } from "../../convex/lib/schedule";
 import { NO_SPEC, soonest } from "../lib/format";
-import { useLast, useNow } from "../lib/hooks";
+import { useLast, useNow, useQuery } from "../lib/hooks";
 import { DateChip } from "../ui/date-picker";
 import { PageHead } from "../ui/toolbar";
 import { Avatar, Btn, Card, Empty, IconBtn, Loading } from "../ui/ui";

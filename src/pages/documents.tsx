@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
 import { ConvexError } from "convex/values";
 import { Plus } from "lucide-react";
 import { useState } from "react";
@@ -6,7 +6,7 @@ import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { clinicNow } from "../../convex/lib/schedule";
 import { dateShort } from "../lib/format";
-import { useAction, useUpload } from "../lib/hooks";
+import { useAction, useQuery, useUpload } from "../lib/hooks";
 import { Drawer } from "../ui/overlay";
 import { Options, Select } from "../ui/select";
 import { toast } from "../ui/toast";

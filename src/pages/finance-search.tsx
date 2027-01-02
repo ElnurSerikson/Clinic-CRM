@@ -1,24 +1,29 @@
-import { useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
-import { plain } from "../../convex/lib/text";
+import { matches, plain } from "../../convex/lib/text";
 import { dateShort, money, phone } from "../lib/format";
+import { useQuery } from "../lib/hooks";
+import { usePatients, type PatientRow } from "../lib/patients";
 import { SearchField } from "../ui/search-field";
 
 export type Found = { _id: Id<"patients">; name: string };
 export type FoundService = { _id: Id<"services">; name: string; price?: number };
 type Props<T> = { value: T | null; onChange: (x: T | null) => void; optional?: boolean };
 
-const usePatients = (text: string | null) => useQuery(api.patients.find, text === null ? "skip" : { text });
+/** Ищем и в архиве: оплату принимают и от тех, кого убрали из списка. Пустой запрос — все. */
+const useFound = (text: string | null) =>
+  usePatients(text !== null)
+    ?.filter(matches(text ?? ""))
+    .sort((a, b) => a.name.localeCompare(b.name, "ru"));
 
 /** Пациент из всей базы. База большая, поэтому ищет по Enter. */
 export const PatientSearch = ({ value, onChange, optional }: Props<Found>) => (
-  <SearchField<FunctionReturnType<typeof api.patients.find>[number]>
+  <SearchField<PatientRow>
     optional={optional}
     value={value}
     onChange={(p) => onChange(p && { _id: p._id, name: p.name })}
-    useRows={usePatients}
+    useRows={useFound}
     note={(p) => [dateShort(p.birthDate), phone(p.phone)].filter(Boolean).join(" · ")}
     placeholder="ФИО, телефон или ИИН"
     empty="Пациент не найден"

@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { ArchiveRestore, CalendarDays, CalendarPlus, ChartColumn, FileHeart, Plus, WalletCards } from "lucide-react";
 import { useState } from "react";
@@ -9,7 +9,7 @@ import { fullName } from "../../convex/lib/model";
 import { clinicNow } from "../../convex/lib/schedule";
 import { dateLong, dateShort, dateTime, METHOD, money, month, monthYear, plural, soonest, time, VISIT_TYPE } from "../lib/format";
 import { useAutosave, type Autosave } from "../lib/autosave";
-import { ROWS, useAction, useMedia, useNow } from "../lib/hooks";
+import { ROWS, useAction, useMedia, useNow, useQuery } from "../lib/hooks";
 import { Columns } from "../ui/chart";
 import { DateInput } from "../ui/date-picker";
 import { ExportBtn, stamp } from "../ui/export-btn";
@@ -42,12 +42,14 @@ const HEAD = { title: "Пациенты", back: "/patients" };
 export function PatientPage() {
   const { id = "" } = useParams();
   const p = useQuery(api.patients.get, { id });
-  const visits = useQuery(api.patients.visits, p ? { id: p._id } : "skip");
-  const incomes = useQuery(api.patients.incomes, p ? { id: p._id } : "skip");
   const { date: today } = useNow();
   const [params, setParams] = useSearchParams();
   const raw = params.get("tab") ?? "";
   const tab: Tab = raw in TABS ? (raw as Tab) : "card";
+  // На вкладке «Медкарта» визиты и деньги не нужны.
+  const history = p && tab !== "card" ? { id: p._id } : "skip";
+  const visits = useQuery(api.patients.visits, history);
+  const incomes = useQuery(api.patients.incomes, history);
   const setArchived = useMutation(api.patients.setArchived);
   const { run } = useAction();
 

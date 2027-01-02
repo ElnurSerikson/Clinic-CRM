@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { Archive, ArchiveRestore, Ban, CircleCheck, FolderOpen, Pencil, Plus } from "lucide-react";
 import { useState } from "react";
@@ -7,7 +7,7 @@ import type { Id } from "../../convex/_generated/dataModel";
 import { plain } from "../../convex/lib/text";
 import { duration, money, plural } from "../lib/format";
 import { useAutosave } from "../lib/autosave";
-import { useAction, useMedia } from "../lib/hooks";
+import { useAction, useMedia, useQuery } from "../lib/hooks";
 import { BulkBar, Check44, Pagination, RowActions, usePageSize, useSelection, type RowAction } from "../ui/list-tools";
 import { Drawer } from "../ui/overlay";
 import { Picker } from "../ui/picker";

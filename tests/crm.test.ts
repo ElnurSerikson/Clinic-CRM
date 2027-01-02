@@ -10,6 +10,7 @@ import {
   workingIntervals,
   type WorkDay,
 } from "../convex/lib/schedule";
+import { matches } from "../convex/lib/text";
 import schema from "../convex/schema";
 import { pageNumbers } from "../src/ui/list-tools";
 
@@ -48,6 +49,7 @@ const booking = (extra = {}) => ({
   ...extra,
 });
 const visited = { status: "visited" as const, rendered: true };
+const registry = async () => (await t.query(api.patients.list, {})).rows;
 const stats = async () => (await t.query(api.patients.get, { id: patientId }))!.stats;
 
 beforeEach(async () => {
@@ -394,6 +396,69 @@ describe("деньги", () => {
   });
 });
 
+describe("экономия лимитов", () => {
+  const since = (after: bigint) => t.query(api.patients.changed, { after });
+  test("после первой загрузки приходят только изменённые пациенты", async () => {
+    const { cursor } = await t.query(api.patients.list, {});
+    expect((await since(cursor)).rows).toEqual([]);
+    const { id } = await t.mutation(api.patients.create, patient(7));
+    expect((await since(cursor)).rows.map((p) => p._id)).toEqual([id]);
+    const next = (await since(cursor)).cursor;
+    await t.mutation(api.patients.setArchived, { ids: [patientId], archived: true });
+    expect((await since(next)).rows).toMatchObject([{ _id: patientId, archived: true }]);
+  });
+  test("любая правка строки реестра доходит до открытых списков", async () => {
+    let { cursor } = await t.query(api.patients.list, {});
+    const moved = async () => {
+      const page = await since(cursor);
+      cursor = page.cursor;
+      return page.rows.map((p) => p._id);
+    };
+    const { force: _, ...person } = patient(1, { firstName: "Новое имя" });
+    await t.mutation(api.patients.update, { id: patientId, ...person });
+    expect(await moved()).toEqual([patientId]);
+    const id = await t.mutation(api.appointments.create, booking());
+    expect(await moved()).toEqual([patientId]);
+    await t.mutation(api.appointments.update, { id, ...booking(), ...visited });
+    expect(await moved()).toEqual([patientId]);
+    await t.mutation(api.appointments.pay, { id, amount: 5000, method: "cash", staffId });
+    expect(await moved()).toEqual([patientId]);
+    // Комментарий показателей не меняет: карточку никому не рассылаем.
+    await t.mutation(api.appointments.update, { id, ...booking({ comment: "Позвонить" }), ...visited });
+    expect(await moved()).toEqual([]);
+    expect((await t.query(api.appointments.get, { id }))!.comment).toBe("Позвонить");
+  });
+  test("карточка без отметки об изменении есть в полной загрузке", async () => {
+    await t.run((ctx) => ctx.db.patch(patientId, { changedAt: undefined }));
+    expect((await t.query(api.patients.list, {})).rows.map((p) => p._id)).toContain(patientId);
+  });
+  test("ближайшая запись пациента: отменённые и состоявшиеся не считаются", async () => {
+    const tomorrow = addDays(today, 1);
+    await t.mutation(api.appointments.create, booking({ date: addDays(today, 3) }));
+    const near = await t.mutation(api.appointments.create, booking({ date: tomorrow }));
+    const next = () => t.query(api.patients.upcoming, { today });
+    expect(await next()).toEqual([{ patientId, date: tomorrow }]);
+    await t.mutation(api.appointments.cancel, { id: near });
+    expect(await next()).toEqual([{ patientId, date: addDays(today, 3) }]);
+  });
+  test("окна врача: сегодня, завтра, на дату и ближайшее", async () => {
+    const tomorrow = addDays(today, 1);
+    const free = async () => (await t.query(api.doctors.list, { today }))[0];
+    expect(await free()).toMatchObject({ windowsToday: [{ start: 540, end: 780 }, { start: 840, end: 1080 }], freeTomorrow: true, worksToday: true });
+    await t.mutation(api.appointments.create, booking({ date: tomorrow, start: 540, duration: 240 }));
+    await t.mutation(api.appointments.create, booking({ date: tomorrow, start: 840, duration: 240 }));
+    expect((await free()).freeTomorrow).toBe(false);
+    expect(await t.query(api.doctors.freeOn, { date: tomorrow })).toEqual([{ _id: doctorId, windows: [] }]);
+    expect(await t.query(api.doctors.nextFree, { today })).toEqual([{ _id: doctorId, next: { date: addDays(today, 2), start: 540 } }]);
+  });
+  test("загруженность и выручка за 30 дней", async () => {
+    const id = await t.mutation(api.appointments.create, booking());
+    await t.mutation(api.appointments.update, { id, ...booking(), ...visited });
+    await t.mutation(api.appointments.pay, { id, amount: 5000, method: "cash", staffId });
+    expect(await t.query(api.doctors.month, { today })).toMatchObject([{ _id: doctorId, revenue: 5000 }]);
+  });
+});
+
 describe("справочники", () => {
   test("ИИН — всегда дубликат, телефон можно подтвердить", async () => {
     const iin = "000000000099";
@@ -415,19 +480,17 @@ describe("справочники", () => {
   });
   test("поиск пациента не различает «ё» и «е»", async () => {
     await t.mutation(api.patients.create, patient(5, { lastName: "Семёнов" }));
-    for (const text of ["семенов", "Семёнов"])
-      expect(await t.query(api.patients.search, { text })).toHaveLength(1);
+    for (const text of ["семенов", "Семёнов"]) expect((await registry()).filter(matches(text))).toHaveLength(1);
   });
-  test("архив: ожидаемых пациентов не убирает, из поиска скрывает, новая запись возвращает", async () => {
+  test("архив: ожидаемых пациентов не убирает, новая запись возвращает", async () => {
     const { id: free } = await t.mutation(api.patients.create, patient(5, { lastName: "Свободный" }));
     const appointment = await t.mutation(api.appointments.create, booking());
     const ids = [patientId, free!];
     const r = await t.mutation(api.patients.setArchived, { ids, archived: true });
     expect(r.done).toEqual([free]);
     expect(r.waiting).toHaveLength(1);
-    const archived = async () => (await t.query(api.patients.list, { today })).filter((p) => p.archived).map((p) => p._id);
+    const archived = async () => (await registry()).filter((p) => p.archived).map((p) => p._id);
     expect(await archived()).toEqual([free]);
-    expect(await t.query(api.patients.search, { text: "Свободный" })).toHaveLength(0);
     // Повторная регистрация находит карточку и в архиве.
     expect((await t.mutation(api.patients.create, patient(5))).matches.map((m) => m._id)).toEqual([free]);
 
@@ -490,7 +553,7 @@ describe("справочники", () => {
     expect(await t.mutation(api.services.setArchived, { ids: [serviceId, serviceId], archived: true })).toEqual([serviceId]);
     expect((await t.query(api.services.list))[0]).toMatchObject({ archived: true, active: true, doctorIds: [doctorId] });
     expect((await t.query(api.appointments.options))[0].services).toEqual([]);
-    expect((await t.query(api.doctors.list, { today, minute: 0 }))[0].serviceIds).toEqual([]);
+    expect((await t.query(api.doctors.list, { today }))[0].serviceIds).toEqual([]);
     expect((await t.query(api.appointments.get, { id }))!.serviceName).toBe("Консультация");
     await expect(t.mutation(api.appointments.create, booking({ start: 660 }))).rejects.toThrow("в архиве");
     expect(await t.mutation(api.services.setArchived, { ids: [serviceId], archived: false })).toEqual([serviceId]);
@@ -550,13 +613,13 @@ describe("справочники", () => {
     expect(await unpaid()).toEqual([]);
   });
   test("поиск для оплаты смотрит всю базу вместе с архивом", async () => {
-    const all = await t.query(api.patients.find, { text: "" });
+    const all = (await registry()).filter(matches(""));
     expect(all).toHaveLength(await t.run(async (ctx) => (await ctx.db.query("patients").collect()).length));
     await t.mutation(api.patients.setArchived, { ids: [patientId], archived: true });
     const { name, phone } = all.find((p) => p._id === patientId)!;
     for (const text of [name.split(" ").reverse().join(" ").toUpperCase(), phone!])
-      expect((await t.query(api.patients.find, { text })).map((p) => p._id)).toContain(patientId);
-    expect(await t.query(api.patients.find, { text: "нет такого" })).toEqual([]);
+      expect((await registry()).filter(matches(text)).map((p) => p._id)).toContain(patientId);
+    expect((await registry()).filter(matches("нет такого"))).toEqual([]);
   });
   test("оплата в архиве не меняет деньги пациента", async () => {
     const id = await t.mutation(api.appointments.create, booking());
@@ -685,7 +748,7 @@ describe("Фото в карточке", () => {
     await t.mutation(api.patients.setPhoto, { id: patientId, photoId: moved, crop: { ...crop, zoom: 2 } });
     expect(await t.query(api.patients.get, { id: patientId })).toMatchObject({ photoId: moved, photoSourceId: sourceId, photoCrop: { zoom: 2 } });
     expect([await alive(photoId), await alive(sourceId)]).toEqual([false, true]);
-    expect((await t.query(api.patients.list, { today })).find((p) => p._id === patientId)!.photo).toBeTruthy();
+    expect((await registry()).find((p) => p._id === patientId)!.photo).toBeTruthy();
 
     await t.mutation(api.patients.removePhoto, { id: patientId });
     expect(await t.query(api.patients.get, { id: patientId })).toMatchObject({ photo: null, photoSource: null });

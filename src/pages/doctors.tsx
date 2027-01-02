@@ -1,13 +1,14 @@
-import { useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { Ban, CalendarPlus, CircleCheck, Pencil, UserPlus } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
+import { freeWindows, type Interval } from "../../convex/lib/schedule";
 import { plain } from "../../convex/lib/text";
 import { NO_SPEC, plural, soonest } from "../lib/format";
-import { useAction, useLast, useNow } from "../lib/hooks";
+import { useAction, useLast, useNow, useQuery } from "../lib/hooks";
 import { DateInput } from "../ui/date-picker";
 import { BulkBar, Check44, RowActions, useSelection, type RowAction } from "../ui/list-tools";
 import { Drawer } from "../ui/overlay";
@@ -19,7 +20,13 @@ import { AppointmentDrawer, type Target } from "./appointment-drawer";
 import { BookingsDialog, leavingText } from "./bookings-dialog";
 import { checkPerson, emptyPerson, fromForm, PersonFields } from "./person-fields";
 
-type D = FunctionReturnType<typeof api.doctors.list>[number];
+type D = FunctionReturnType<typeof api.doctors.list>[number] & {
+  freeToday: boolean;
+  freeOnDate: boolean;
+  next?: { date: string; start: number } | null;
+  load?: number;
+  revenue?: number;
+};
 const CHIPS = { all: "Все врачи", today: "Работают сегодня", free: "Есть свободные окна", inactive: "Неактивные" };
 const inChip: Record<keyof typeof CHIPS, (d: D) => boolean> = {
   all: () => true,
@@ -60,7 +67,26 @@ export function DoctorsPage() {
   const { busy, run } = useAction();
   const navigate = useNavigate();
   const onDate = f.free === "date" && f.date ? f.date : undefined;
-  const rows = useLast(useQuery(api.doctors.list, { today, minute, onDate }));
+  const list = useLast(useQuery(api.doctors.list, { today }));
+  // Расчёты по записям и деньгам запрашиваем, только когда по ним фильтруют или сортируют.
+  const later = !!onDate && onDate > today;
+  const dated = useLast(useQuery(api.doctors.freeOn, later ? { date: onDate } : "skip"));
+  const nextFree = useLast(useQuery(api.doctors.nextFree, sort === "next" ? { today } : "skip"));
+  const month = useLast(useQuery(api.doctors.month, sort === "busy" || sort === "idle" || sort === "revenue" ? { today } : "skip"));
+  const rows = (later && !dated ? undefined : list)?.map((d): D => {
+    const left = (windows: Interval[] = []) => freeWindows(windows, [], minute);
+    const [soon] = left(d.windowsToday);
+    const onDay = dated?.find((x) => x._id === d._id)?.windows;
+    const m = month?.find((x) => x._id === d._id);
+    return {
+      ...d,
+      freeToday: !!soon,
+      freeOnDate: onDate === today ? !!soon : later && !!onDay?.length,
+      next: soon ? { date: today, start: soon.start } : nextFree?.find((x) => x._id === d._id)?.next,
+      load: m?.load,
+      revenue: m?.revenue,
+    };
+  });
   const services = useQuery(api.services.list);
 
   const text = plain(q);

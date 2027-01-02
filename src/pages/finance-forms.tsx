@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { Briefcase, TrendingDown, TrendingUp } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -6,7 +6,7 @@ import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { useAutosave } from "../lib/autosave";
 import { dateShort, dateTime, money, SALARY } from "../lib/format";
-import { useAction, useLast, useStaff } from "../lib/hooks";
+import { useAction, useLast, useQuery, useStaff } from "../lib/hooks";
 import { DateInput } from "../ui/date-picker";
 import { Drawer } from "../ui/overlay";
 import { Options, Select } from "../ui/select";

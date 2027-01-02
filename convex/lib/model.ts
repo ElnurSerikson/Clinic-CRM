@@ -1,5 +1,5 @@
 import { ConvexError } from "convex/values";
-import type { Doc, Id } from "../_generated/dataModel";
+import type { Doc, Id, TableNames } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { clinicNow, dayStartTs, fits, isDate, overlaps, workingIntervals, type Interval } from "./schedule";
 
@@ -9,6 +9,15 @@ export function fail(message: string): never {
 
 export async function must<T>(value: Promise<T | null>, message: string): Promise<T> {
   return (await value) ?? fail(message);
+}
+
+/** Чтение по id без повторов: Convex считает каждое чтение, даже если документ в этом запросе уже брали. */
+export function reader(ctx: QueryCtx) {
+  const seen = new Map<string, Promise<unknown>>();
+  return <T extends TableNames>(id: Id<T>): Promise<Doc<T> | null> => {
+    if (!seen.has(id)) seen.set(id, ctx.db.get(id));
+    return seen.get(id) as Promise<Doc<T> | null>;
+  };
 }
 
 export const fullName = (p: { lastName: string; firstName: string; middleName?: string }) =>
@@ -101,6 +110,30 @@ export async function assertAvailable(
     fail("Это время уже занято другой записью");
 }
 
+/** Деньги по всем визитам пациента за два чтения, а не по два на каждый визит. */
+export async function patientMoney(ctx: QueryCtx, patientId: Id<"patients">) {
+  const [payments, refunds] = await Promise.all([
+    ctx.db
+      .query("payments")
+      .withIndex("by_patient", (q) => q.eq("patientId", patientId))
+      .collect(),
+    ctx.db
+      .query("refunds")
+      .withIndex("by_patient", (q) => q.eq("patientId", patientId))
+      .collect(),
+  ]);
+  return (a: Doc<"appointments">) => moneyOf(
+    a,
+    payments.filter((p) => p.appointmentId === a._id),
+    refunds.filter((r) => r.appointmentId === a._id),
+  );
+}
+
+function moneyOf(a: Doc<"appointments">, payments: Doc<"payments">[], refunds: Doc<"refunds">[]) {
+  const paid = sum(payments) - sum(refunds);
+  return { payments, refunds, paid, left: Math.max(0, a.price - paid) };
+}
+
 export async function appointmentMoney(ctx: QueryCtx, a: Doc<"appointments">) {
   const [payments, refunds] = await Promise.all([
     ctx.db
@@ -112,8 +145,7 @@ export async function appointmentMoney(ctx: QueryCtx, a: Doc<"appointments">) {
       .withIndex("by_appointment", (q) => q.eq("appointmentId", a._id))
       .collect(),
   ]);
-  const paid = sum(payments) - sum(refunds);
-  return { payments, refunds, paid, left: Math.max(0, a.price - paid) };
+  return moneyOf(a, payments, refunds);
 }
 
 export const sum = (rows: { amount: number }[]) => rows.reduce((s, r) => s + r.amount, 0);
@@ -177,6 +209,13 @@ export async function addPayment(
   });
 }
 
+/**
+ * Любая правка пациента, которую видно в реестре, идёт только через эту функцию:
+ * без отметки changedAt открытые списки и поиск её не увидят.
+ */
+export const touchPatient = (ctx: MutationCtx, id: Id<"patients">, p: Partial<Omit<Doc<"patients">, "_id" | "_creationTime" | "changedAt">>) =>
+  ctx.db.patch(id, { ...p, changedAt: ctx.db.vars.commitTs });
+
 /** Пересчёт показателей пациента из первичных данных после любого изменения. */
 export async function recomputePatient(ctx: MutationCtx, patientId: Id<"patients">) {
   const [appts, payments, allRefunds, incomes] = await Promise.all([
@@ -202,22 +241,25 @@ export async function recomputePatient(ctx: MutationCtx, patientId: Id<"patients
   const paidBy = groupSum(payments, (p) => p.appointmentId);
   const backBy = groupSum(refunds, (r) => r.appointmentId);
   const rendered = visited.filter((a) => a.rendered);
-  await ctx.db.patch(patientId, {
-    stats: {
-      visits: visited.length,
-      lastVisit: last(visited),
-      lastNoShow: last(active.filter((a) => a.status === "noshow")),
-      rendered: rendered.reduce((s, a) => s + a.price, 0),
-      paid: sum(payments) - sum(refunds) + sum(incomes),
-      debt: rendered.reduce(
-        (s, a) => s + Math.max(0, a.price - (paidBy.get(a._id) ?? 0) + (backBy.get(a._id) ?? 0)),
-        0,
-      ),
-      doctorIds: [
-        ...new Set(active.filter((a) => a.status !== "noshow").map((a) => a.doctorId)),
-      ],
-    },
-  });
+  const stats: Doc<"patients">["stats"] = {
+    visits: visited.length,
+    lastVisit: last(visited),
+    lastNoShow: last(active.filter((a) => a.status === "noshow")),
+    rendered: rendered.reduce((s, a) => s + a.price, 0),
+    paid: sum(payments) - sum(refunds) + sum(incomes),
+    debt: rendered.reduce(
+      (s, a) => s + Math.max(0, a.price - (paidBy.get(a._id) ?? 0) + (backBy.get(a._id) ?? 0)),
+      0,
+    ),
+    doctorIds: [
+      ...new Set(active.filter((a) => a.status !== "noshow").map((a) => a.doctorId)),
+    ],
+  };
+  // Перенос времени или комментарий показателей не меняют: лишняя запись заново разослала бы карточку всем.
+  const old = (await ctx.db.get(patientId))?.stats;
+  const keys = Object.keys(stats) as (keyof typeof stats)[];
+  if (old && keys.every((k) => JSON.stringify(stats[k]) === JSON.stringify(old[k]))) return;
+  await touchPatient(ctx, patientId, { stats });
 }
 
 export const emptyStats = { visits: 0, rendered: 0, paid: 0, debt: 0, doctorIds: [] };
